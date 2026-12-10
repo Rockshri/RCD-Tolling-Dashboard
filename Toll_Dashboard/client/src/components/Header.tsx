@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { useAuth } from '../lib/auth';
 import { ChangePasswordModal } from './ChangePasswordModal';
 
@@ -45,24 +46,42 @@ export function Header({
 
   const canWrite = me?.role === 'editor' || me?.role === 'admin';
 
+  // CR-UI Phase C: burgundy gradient (deep burgundy → crimson). White text
+  // reads 7:1+ against both endpoints, so no split "dark text on the white
+  // end" is needed — all right-side utilities are ghost-white.
   return (
-    <header ref={ref} className="bg-header text-white sticky top-0 z-20">
-      <div className="max-w-[1400px] mx-auto px-6 py-4 flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-heading font-bold leading-tight tracking-tight">
-            RCD Toll Plaza Monitor
-          </h1>
-          <p className="text-sm text-white/80 mt-0.5">Road Construction Department, Bihar</p>
+    <header
+      ref={ref}
+      className="sticky top-0 z-20 text-white"
+      style={{ background: 'var(--header-gradient)' }}
+    >
+      <span aria-hidden className="absolute inset-x-0 bottom-0 h-px bg-white/25" />
+      <div className="mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <img
+            src="/rcd-bihar-logo.jpg"
+            alt="Road Construction Department, Govt. of Bihar"
+            className="h-14 w-14 sm:h-16 sm:w-16 md:h-20 md:w-20 rounded-xl object-cover shrink-0 ring-1 ring-white/30 shadow-md"
+          />
+          <div className="min-w-0">
+            <p className="text-[10px] sm:text-[11px] text-white/80 uppercase tracking-[0.16em] font-semibold">
+              Government of Bihar
+            </p>
+            <h1 className="text-lg sm:text-xl md:text-[22px] font-heading font-bold leading-tight tracking-tight truncate">
+              RCD Toll Plaza Monitor
+            </h1>
+            <p className="hidden sm:block text-xs md:text-sm text-white/85 mt-0.5">Road Construction Department, Bihar</p>
+          </div>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="text-right text-sm">
-            <div className="text-white/70">Data as of</div>
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap justify-end">
+          <div className="hidden md:block text-right text-sm leading-tight px-3 py-1.5 rounded-lg bg-white/10 border border-white/25">
+            <div className="text-white/80 text-[10px] uppercase tracking-wide font-semibold">Data as of</div>
             <div className="font-heading font-semibold num">{formatted}</div>
           </div>
           {showAdd && canWrite && onUploadClick && (
             <button
               onClick={onUploadClick}
-              className="border border-white/30 hover:bg-white/10 text-white font-semibold px-4 py-2 rounded text-sm"
+              className="bg-white/10 border border-white/30 hover:bg-white/20 text-white font-semibold px-3 py-1.5 rounded-md text-sm transition"
               title="Append rows from an .xlsx workbook"
             >
               Upload Excel
@@ -71,58 +90,66 @@ export function Header({
           {showAdd && canWrite && (
             <button
               onClick={() => nav('/plazas/new')}
-              className="bg-accent hover:brightness-110 text-white font-semibold px-4 py-2 rounded shadow-sm"
+              className="bg-accent hover:brightness-110 text-white font-semibold px-4 py-1.5 rounded-md shadow-sm text-sm transition"
             >
               + Add toll plaza
             </button>
           )}
           <button
             onClick={() => setDark(!dark)}
-            className="border border-white/30 hover:bg-white/10 text-white px-3 py-2 rounded text-sm"
+            className="bg-white/10 border border-white/30 hover:bg-white/20 text-white px-3 py-1.5 rounded-md text-sm font-semibold transition inline-flex items-center gap-1.5"
             aria-label="Toggle theme"
           >
-            {dark ? 'Light' : 'Dark'}
+            <span aria-hidden>{dark ? '☀' : '☾'}</span>
+            <span className="hidden sm:inline">{dark ? 'Light' : 'Dark'}</span>
           </button>
           {me && (
-            <div className="relative flex items-center gap-2 pl-2 border-l border-white/20">
+            <div className="relative flex items-center gap-2 pl-2 sm:pl-3 border-l border-white/20">
               <button
                 onClick={() => setMenuOpen((v) => !v)}
-                className="text-right text-sm px-2 py-1 rounded hover:bg-white/10"
+                className="text-right text-sm px-2.5 py-1.5 rounded-md bg-white/10 border border-white/25 hover:bg-white/20 text-white transition"
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
               >
-                <div className="font-semibold">{me.username} ▾</div>
-                <div className="text-white/70 text-xs capitalize">{me.role}</div>
+                <div className="font-semibold leading-tight">{me.username} ▾</div>
+                <div className="opacity-80 text-xs capitalize leading-tight">{me.role}</div>
               </button>
+              <AnimatePresence>
               {menuOpen && (
-                <div
-                  className="absolute right-0 top-full mt-1 w-56 bg-card text-ink border border-bord rounded shadow-lg py-1 z-30"
+                <motion.div
+                  initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                  transition={{ duration: 0.16, ease: 'easeOut' }}
+                  style={{ transformOrigin: 'top right' }}
+                  className="glass-strong absolute right-0 top-full mt-2 w-60 text-ink rounded-xl py-1.5 z-30"
                   role="menu"
                   onMouseLeave={() => setMenuOpen(false)}
                 >
                   <button
                     onClick={() => { setMenuOpen(false); setChangePwOpen(true); }}
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-page"
+                    className="w-full text-left px-4 py-2.5 text-sm font-semibold hover:bg-white/20 transition rounded-md mx-1"
                   >
                     Change my password
                   </button>
                   {me.role === 'admin' && (
                     <button
                       onClick={() => { setMenuOpen(false); nav('/admin/users'); }}
-                      className="w-full text-left px-3 py-2 text-sm hover:bg-page"
+                      className="w-full text-left px-4 py-2.5 text-sm font-semibold hover:bg-white/20 transition rounded-md mx-1"
                     >
                       Manage users
                     </button>
                   )}
-                  <div className="border-t border-bord my-1" />
+                  <div className="h-px my-1 mx-3 bg-current opacity-20" />
                   <button
                     onClick={async () => { setMenuOpen(false); await logout(); nav('/login'); }}
-                    className="w-full text-left px-3 py-2 text-sm text-bad hover:bg-page"
+                    className="w-full text-left px-4 py-2.5 text-sm font-bold text-bad hover:bg-bad/15 transition rounded-md mx-1"
                   >
                     Sign out
                   </button>
-                </div>
+                </motion.div>
               )}
+              </AnimatePresence>
             </div>
           )}
         </div>

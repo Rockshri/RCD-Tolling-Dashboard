@@ -13,6 +13,7 @@
     "db:seed": "tsx src/scripts/seed.ts",
     "db:import": "tsx src/scripts/import.ts",
     "db:create-admin": "tsx src/scripts/createAdmin.ts",
+    "db:apply-circles": "tsx src/scripts/applyCircleMapping.ts",
     "lint": "eslint src",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -37,6 +38,7 @@
     "pg": "^8.13.1",
     "pino": "^9.5.0",
     "pino-http": "^10.3.0",
+    "tesseract.js": "^7.0.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {

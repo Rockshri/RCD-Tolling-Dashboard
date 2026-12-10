@@ -1,7 +1,23 @@
+import { motion, useReducedMotion } from 'motion/react';
 import type { FiltersResponse, SummaryResponse } from '../lib/api';
 import { useFilters, type FilterKey } from '../lib/useFilters';
 import { TONE_COLORS } from './StatusPill';
 import { STATUS_FIELD_LABELS } from '../lib/labels';
+import { CustomizeStatusCardsPanel } from './CustomizeStatusCardsPanel';
+import { useStatusCardPrefs } from '../lib/useStatusCardPrefs';
+import type { StatusCardKey } from './statusCardCatalogue';
+
+// CR-UI Phase B: same cascade pattern as KpiStrip, slightly slower stagger
+// so the 5 cards don't crash into each other.
+// CR-UI follow-up (2026-12-04): hover elevation added — mirrors the KPI strip.
+const containerVariants = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { staggerChildren: 0.07 } },
+};
+const cardVariants = {
+  hidden: { opacity: 0, y: 10 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.22, ease: 'easeOut' as const } },
+};
 
 const FIELD_TO_FILTER: Record<string, { label: string; key: FilterKey; optionsField: keyof FiltersResponse['statusOptions'] }> = {
   civil: { label: STATUS_FIELD_LABELS.civil, key: 'civil', optionsField: 'civil' },
@@ -13,26 +29,57 @@ const FIELD_TO_FILTER: Record<string, { label: string; key: FilterKey; optionsFi
 
 export function StatusCards({ cards, filters }: { cards: SummaryResponse['cards']; filters: FiltersResponse }) {
   const { state, toggleStatus } = useFilters();
+  const reduced = useReducedMotion();
+  const cardPrefs = useStatusCardPrefs();
+  const visibleSet = new Set<StatusCardKey>(cardPrefs.keys);
 
   return (
-    <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 mb-6">
+    <section className="mb-6" aria-label="Status summary">
+      <div className="flex items-center justify-between mb-3 gap-3 flex-wrap">
+        <h2 className="font-heading font-semibold text-sm uppercase tracking-wide text-grey">
+          Status summary
+        </h2>
+        <CustomizeStatusCardsPanel
+          selected={cardPrefs.keys}
+          onToggle={cardPrefs.toggle}
+          onSelectAll={cardPrefs.selectAll}
+          onReset={cardPrefs.resetToDefault}
+        />
+      </div>
+      <motion.div
+        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3"
+        variants={containerVariants}
+        initial="hidden"
+        animate="show"
+      >
       {cards.map((card) => {
         const meta = FIELD_TO_FILTER[card.field];
         if (!meta) return null;
+        // CR-UI follow-up (2026-12-05): honour per-user card visibility.
+        if (!visibleSet.has(card.field as StatusCardKey)) return null;
 
         const vocab = filters.statusOptions[meta.optionsField];
         const byId = new Map(card.rows.map((r) => [r.statusId, r]));
         // "Not updated" row removed from status cards on user request (2026-11-05).
-        // Blank-status plazas are still counted in the KPI "Toll Plazas" total; the
-        // card total shown here is now the number of plazas with a known status.
-        const rows: Array<{ id: string; label: string; tone: string; n: number }> = vocab.map((o) => {
-          const row = byId.get(o.id);
-          return { id: String(o.id), label: o.label, tone: o.tone, n: row?.n ?? 0 };
-        });
+        // CR-UI follow-up (2026-12-05): "Not Feasible" rows hidden too, per user
+        // request. Each card's total now excludes Not Feasible plazas so the
+        // number matches the visible rows (same rule as the Toll Plazas KPI).
+        const rows: Array<{ id: string; label: string; tone: string; n: number }> = vocab
+          .filter((o) => o.tone !== 'not_feasible')
+          .map((o) => {
+            const row = byId.get(o.id);
+            return { id: String(o.id), label: o.label, tone: o.tone, n: row?.n ?? 0 };
+          });
         const total = rows.reduce((a, r) => a + r.n, 0);
 
         return (
-          <div key={card.field} className="bg-card border border-bord rounded-lg p-4 flex flex-col">
+          <motion.div
+            key={card.field}
+            variants={cardVariants}
+            whileHover={reduced ? undefined : { y: -4 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+            className="glass rounded-xl p-4 flex flex-col"
+          >
             <div className="flex items-start justify-between mb-2">
               <h3 className="font-heading font-semibold text-sm uppercase tracking-wide text-grey">
                 {meta.label}
@@ -40,7 +87,7 @@ export function StatusCards({ cards, filters }: { cards: SummaryResponse['cards'
               <div className="num text-count text-ink">{total}</div>
             </div>
             {total > 0 && (
-              <div className="flex rounded overflow-hidden h-2 mb-3 bg-page">
+              <div className="flex rounded overflow-hidden h-2 mb-3 bg-black/10 dark:bg-white/10">
                 {rows
                   .filter((r) => r.n > 0)
                   .map((r) => (
@@ -60,8 +107,10 @@ export function StatusCards({ cards, filters }: { cards: SummaryResponse['cards'
                   <li key={r.id}>
                     <button
                       onClick={() => toggleStatus(meta.key, r.id)}
-                      className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded border hover:bg-page ${
-                        active ? 'border-accent bg-accent/5' : 'border-transparent'
+                      className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded border transition ${
+                        active
+                          ? 'border-accent bg-accent/10'
+                          : 'border-transparent hover:bg-black/5 dark:hover:bg-white/5'
                       }`}
                     >
                       <span className="flex items-center gap-2 min-w-0">
@@ -74,9 +123,10 @@ export function StatusCards({ cards, filters }: { cards: SummaryResponse['cards'
                 );
               })}
             </ul>
-          </div>
+          </motion.div>
         );
       })}
+      </motion.div>
     </section>
   );
 }

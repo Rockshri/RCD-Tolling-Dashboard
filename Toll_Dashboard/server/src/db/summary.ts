@@ -25,24 +25,58 @@ export async function getCharts(filters: Filters) {
     group by type
     order by n desc
   `);
+
+  // CR-06: plaza count per Circle (with its Zone), for the dashboard
+  // "Plazas by Circle" chart. Groups by the division's circle; plazas whose
+  // division has no circle assigned fall into the "Unassigned" row so you
+  // can spot backfill gaps instead of silently dropping them.
+  const perCircle = await db.execute(sql`
+    select coalesce(c.id, 0)                 as circle_id,
+           coalesce(c.name, 'Unassigned')    as circle_name,
+           coalesce(z.name, '—')             as zone_name,
+           count(*)::int                     as n
+    from toll_plazas
+    left join divisions d on d.id = toll_plazas.division_id
+    left join circles   c on c.id = d.circle_id
+    left join zones     z on z.id = c.zone_id
+    ${where ? sql`where ${where}` : sql``}
+    group by c.id, c.name, z.name
+    order by n desc, circle_name
+  `);
+
   return {
     typeMix: typeMix.rows as Array<{ type: string; n: number }>,
+    perCircle: perCircle.rows as Array<{
+      circle_id: number;
+      circle_name: string;
+      zone_name: string;
+      n: number;
+    }>,
   };
 }
 
 // Builds the full KPI aggregation. Factored out so we can call it once with the
 // active filters (`kpis`) and once without (`totalKpis`) in getSummary().
+// CR-03 (2026-11-18): removed roadKm/structureKm/locationFinalized KPIs; added
+// `tollPlazas` which excludes rows whose Status of Civil Work is Not Feasible.
+// CR-06 edit 1 (2026-12-02): removed the `divisions` KPI (Division card gone
+// from the strip); the `GET /filters` list of divisions is unchanged so the
+// Division filter still works.
+// CR-06 edit 2 (2026-12-02): BSRDC and BRPNNL now exclude rows whose Status of
+// Civil Work tone is 'not_feasible'. `IS DISTINCT FROM` (not `<>`) keeps rows
+// with a NULL civil status in the count — a blank civil status is NOT
+// treated as Not Feasible. All three counts (tollPlazas, bsrdc, brpnnl) share
+// the same "Not Feasible = Civil Work tone" rule so they can't disagree.
+// `plazas` still counts every row for the table-total invariant.
 function kpiSelect() {
+  const notFeasibleCivil = sql`${statusOptions.tone} is distinct from 'not_feasible'`;
   return db
     .select({
       plazas: count(),
-      roadKm: sql<string>`coalesce(sum(${tollPlazas.roadLenTotalKm}), 0)::text`,
-      structureKm: sql<string>`coalesce(sum(${tollPlazas.structLenTotalKm}), 0)::text`,
-      divisions: sql<number>`count(distinct ${tollPlazas.divisionId})::int`,
+      tollPlazas: sql<number>`(count(*) filter (where ${notFeasibleCivil}))::int`,
       notFeasible: sql<number>`(count(*) filter (where ${statusOptions.tone} = 'not_feasible'))::int`,
-      locationFinalized: sql<number>`(count(*) filter (where ${tollPlazas.locationFinalized} = 'Yes'))::int`,
-      bsrdc: sql<number>`(count(*) filter (where ${tollPlazas.shName} ilike 'SH-%'))::int`,
-      brpnnl: sql<number>`(count(*) filter (where lower(trim(${tollPlazas.shName})) = 'bridge'))::int`,
+      bsrdc: sql<number>`(count(*) filter (where ${tollPlazas.shName} ilike 'SH-%' and ${notFeasibleCivil}))::int`,
+      brpnnl: sql<number>`(count(*) filter (where lower(trim(${tollPlazas.shName})) = 'bridge' and ${notFeasibleCivil}))::int`,
     })
     .from(tollPlazas)
     .leftJoin(statusOptions, eq(tollPlazas.civilStatusId, statusOptions.id));
@@ -52,11 +86,8 @@ type RawKpis = Awaited<ReturnType<typeof kpiSelect>>[number];
 function toKpis(k: RawKpis | undefined) {
   return {
     plazas: Number(k?.plazas ?? 0),
-    roadKm: Number(k?.roadKm ?? 0),
-    structureKm: Number(k?.structureKm ?? 0),
-    divisions: Number(k?.divisions ?? 0),
+    tollPlazas: Number(k?.tollPlazas ?? 0),
     notFeasible: Number(k?.notFeasible ?? 0),
-    locationFinalized: Number(k?.locationFinalized ?? 0),
     bsrdc: Number(k?.bsrdc ?? 0),
     brpnnl: Number(k?.brpnnl ?? 0),
   };

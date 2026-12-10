@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, type FiltersResponse, type PlazaDetail } from '../lib/api';
+import { motion } from 'motion/react';
+import { api, type FiltersResponse, type PlazaDetail, type PlazaFile } from '../lib/api';
 import { StatusPill } from './StatusPill';
-import { NOT_ASSIGNED, NOT_UPDATED, STATUS_FIELD_LABELS, type StatusFieldKey } from '../lib/labels';
+import { ImageLightbox } from './ImageLightbox';
+import {
+  DASH, NOT_ASSIGNED, NOT_ENTERED, NOT_UPDATED, RFP_FLOATED, STATUS_FIELD_LABELS,
+  type StatusFieldKey,
+} from '../lib/labels';
 
 type Props = {
   plazaId: number | null;
@@ -21,6 +26,35 @@ export function PlazaDetailModal({ plazaId, filters, onClose }: Props) {
   const dlgRef = useRef<HTMLDialogElement | null>(null);
   const [data, setData] = useState<PlazaDetail | null>(null);
   const [loading, setLoading] = useState(false);
+  const [lightbox, setLightbox] = useState<PlazaFile | null>(null);
+  // CR-UI (2026-12-10): photo sort — same pattern as PlazaForm. Capture date
+  // first (null → bottom), fall back to upload date on demand.
+  const [photoSortKey, setPhotoSortKey] = useState<'capturedAt' | 'uploadedAt'>('capturedAt');
+  const [photoSortDir, setPhotoSortDir] = useState<'desc' | 'asc'>('desc');
+
+  const sortedPhotos = useMemo(() => {
+    if (!data) return [];
+    const imgs = data.files.filter((f) => f.kind === 'geo_image');
+    const toTime = (s: string | null) => (s ? new Date(s).getTime() : NaN);
+    return [...imgs].sort((a, b) => {
+      const av = toTime(a[photoSortKey]);
+      const bv = toTime(b[photoSortKey]);
+      const aMiss = !Number.isFinite(av);
+      const bMiss = !Number.isFinite(bv);
+      if (aMiss && bMiss) return 0;
+      if (aMiss) return 1;
+      if (bMiss) return -1;
+      return photoSortDir === 'desc' ? bv - av : av - bv;
+    });
+  }, [data, photoSortKey, photoSortDir]);
+
+  const pdfFiles = useMemo(() => data?.files.filter((f) => f.kind === 'pdf') ?? [], [data]);
+  const historyForActive = useMemo(
+    () => (lightbox && data
+      ? data.fileHistory.filter((h) => h.kind === lightbox.kind && h.supersededById === lightbox.id)
+      : []),
+    [data, lightbox],
+  );
 
   useEffect(() => {
     const dlg = dlgRef.current;
@@ -97,10 +131,11 @@ export function PlazaDetailModal({ plazaId, filters, onClose }: Props) {
                 <div className="text-sm text-grey">Toll Plaza Code: <span className="font-semibold">{NOT_ASSIGNED}</span></div>
               )}
 
-              <Section title="Location">
+              <Section title="Location" index={0}>
                 <KV k="Road" v={data.roadName} />
-                <KV k="SH Name" v={data.shName} />
+                <KV k="SH/Bridge Name" v={data.shName} />
                 <KV k="Division" v={data.divisionName} />
+                <KV k="Circle" v={data.circleName} />
                 <KV k="Village" v={data.villageName} />
                 <KV k="Chainage" v={data.chainageRaw} mono />
                 <KV k="Latitude" v={data.latitude} mono />
@@ -112,7 +147,7 @@ export function PlazaDetailModal({ plazaId, filters, onClose }: Props) {
                 )}
               </Section>
 
-              <Section title="Road and Plaza">
+              <Section title="Road and Plaza" index={1}>
                 <KV k="Type of Plaza" v={data.plazaTypeRaw} />
                 <KV k="APC" v={data.apc} mono />
                 <KV k="Location Finalized" v={data.locationFinalized ?? 'Not updated'} bold />
@@ -138,21 +173,116 @@ export function PlazaDetailModal({ plazaId, filters, onClose }: Props) {
                 </ul>
               </section>
 
-              <Section title="Attachments">
-                {data.files.length === 0 && <div className="col-span-2 text-sm text-grey">No files uploaded.</div>}
-                {data.files.map((f) => (
-                  <a
-                    key={f.id}
-                    href={`/api/plazas/${data.id}/files/${f.id}`}
-                    className="col-span-2 flex items-center justify-between border border-bord rounded px-3 py-2 hover:bg-page"
-                  >
-                    <span className="truncate">
-                      <span className="font-semibold">{f.kind === 'pdf' ? 'PDF' : 'Image'}:</span> {f.originalName}
-                    </span>
-                    <span className="text-xs text-grey">{(f.sizeBytes / 1024).toFixed(0)} KB</span>
-                  </a>
-                ))}
-              </Section>
+              {/* CR-04/CR-05: System Integrator Contractor details visible only when
+                  System Integrator = RFP Floated. */}
+              {si?.label === RFP_FLOATED && (
+                <Section title="System Integrator Contractor details" index={3}>
+                  <KV k="Name" v={data.contractorName ?? NOT_ENTERED} />
+                  <KV k="Phone" v={data.contractorContact ?? NOT_ENTERED} mono />
+                </Section>
+              )}
+
+              {/* CR-04: Forest Issues. When Yes, show the full details preserving line breaks. */}
+              <section>
+                <h3 className="font-heading font-semibold text-sm uppercase tracking-wide text-grey mb-2">Forest Issues</h3>
+                <div className="border border-bord rounded px-3 py-2 text-sm space-y-2">
+                  <div>
+                    <span className="font-semibold">Status: </span>
+                    {data.forestIssue ?? <span className="text-grey">Not updated</span>}
+                  </div>
+                  {data.forestIssue === 'Yes' && (
+                    <div>
+                      <div className="font-semibold">Forest Issue Details</div>
+                      <div className="whitespace-pre-wrap break-words text-sm mt-1">
+                        {data.forestIssueText?.trim() ? data.forestIssueText : <span className="text-grey">{DASH}</span>}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              <section>
+                <h3 className="font-heading font-semibold text-sm uppercase tracking-wide text-grey mb-2">Remark</h3>
+                <div className="border border-bord rounded px-3 py-2 text-sm whitespace-pre-wrap break-words min-h-[2.5rem]">
+                  {data.remark?.trim() ? data.remark : <span className="text-grey">—</span>}
+                </div>
+              </section>
+
+              <section>
+                <h3 className="font-heading font-semibold text-sm uppercase tracking-wide text-grey mb-2">
+                  Attachments
+                </h3>
+                {data.files.length === 0 && (
+                  <div className="text-sm text-grey">No files uploaded.</div>
+                )}
+
+                {sortedPhotos.length > 0 && (
+                  <div className="space-y-2 mb-3">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="text-grey font-semibold">Photos ({sortedPhotos.length})</span>
+                      <span className="ml-auto flex items-center gap-1.5">
+                        <label className="text-grey">Sort by</label>
+                        <select
+                          value={photoSortKey}
+                          onChange={(e) => setPhotoSortKey(e.target.value as 'capturedAt' | 'uploadedAt')}
+                          className="px-2 py-1 text-xs border border-bord rounded bg-card"
+                        >
+                          <option value="capturedAt">Capture date</option>
+                          <option value="uploadedAt">Upload date</option>
+                        </select>
+                        <select
+                          value={photoSortDir}
+                          onChange={(e) => setPhotoSortDir(e.target.value as 'desc' | 'asc')}
+                          className="px-2 py-1 text-xs border border-bord rounded bg-card"
+                        >
+                          <option value="desc">Newest first</option>
+                          <option value="asc">Oldest first</option>
+                        </select>
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {sortedPhotos.map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setLightbox(f)}
+                          className="text-left border border-bord rounded overflow-hidden hover:bg-page"
+                        >
+                          <img
+                            src={`/api/plazas/${data.id}/files/${f.id}`}
+                            alt={f.originalName}
+                            className="w-full h-28 object-cover bg-black/5"
+                            loading="lazy"
+                          />
+                          <div className="p-1.5 text-[11px] space-y-0.5">
+                            <div className="truncate font-medium">{f.originalName}</div>
+                            <div className="text-grey">Captured: {formatShortDate(f.capturedAt)}</div>
+                            <div className="text-grey">Uploaded: {formatShortDate(f.uploadedAt)}</div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {pdfFiles.length > 0 && (
+                  <div className="space-y-1.5">
+                    {pdfFiles.map((f) => (
+                      <a
+                        key={f.id}
+                        href={`/api/plazas/${data.id}/files/${f.id}?download=1`}
+                        download={f.originalName}
+                        className="flex items-center justify-between border border-bord rounded px-3 py-2 hover:bg-page"
+                      >
+                        <span className="truncate">
+                          <span className="font-semibold">PDF:</span> {f.originalName}
+                        </span>
+                        <span className="text-xs text-grey">{(f.sizeBytes / 1024).toFixed(0)} KB</span>
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </section>
             </>
           )}
           {NOT_UPDATED && null /* keep import alive */}
@@ -181,16 +311,37 @@ export function PlazaDetailModal({ plazaId, filters, onClose }: Props) {
           </div>
         )}
       </div>
+
+      {data && lightbox && (
+        <ImageLightbox
+          plazaId={data.id}
+          file={lightbox}
+          history={historyForActive}
+          onClose={() => setLightbox(null)}
+        />
+      )}
     </dialog>
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+// CR-UI Phase B: each Section in the detail modal cascades in just after the
+// dialog's own fade+scale (CSS keyframe at 220 ms). Sections are rendered in
+// order so the stagger reads top-to-bottom. The index is passed from each
+// Section site so the delay is deterministic.
+function Section({ title, children, index = 0 }: {
+  title: string;
+  children: React.ReactNode;
+  index?: number;
+}) {
   return (
-    <section>
+    <motion.section
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, ease: 'easeOut', delay: 0.14 + index * 0.05 }}
+    >
       <h3 className="font-heading font-semibold text-sm uppercase tracking-wide text-grey mb-2">{title}</h3>
       <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">{children}</div>
-    </section>
+    </motion.section>
   );
 }
 function KV({ k, v, mono, bold }: { k: string; v: React.ReactNode; mono?: boolean; bold?: boolean }) {
@@ -205,4 +356,11 @@ function fmtKm(v: string | null): string | null {
   if (v == null) return null;
   const n = Number(v);
   return Number.isFinite(n) ? `${n} km` : v;
+}
+
+function formatShortDate(s: string | null): string {
+  if (!s) return '—';
+  const d = new Date(s);
+  if (!Number.isFinite(d.getTime())) return '—';
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' });
 }

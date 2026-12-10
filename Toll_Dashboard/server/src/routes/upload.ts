@@ -35,7 +35,7 @@ const FIELD_SYNONYMS = {
   latitude:       ['Latitude'],
   longitude:      ['Longitude'],
   roadName:       ['Name of Road'],
-  shName:         ['SH Name', 'SH/Bridges Name', 'SH Name / Bridge Name'],
+  shName:         ['SH Name', 'SH/Bridge Name', 'SH/Bridges Name', 'SH Name / Bridge Name'],
   division:       ['Division'],
   roadLen2lane:   ['Length of Road 2 Lane (without Str)', 'Road 2 Lane', 'Road 2 Lane (km)'],
   roadLen4lane:   ['Length of Road >=4 Lane (without Str)', 'Road >=4 Lane', 'Road 4 Lane'],
@@ -49,6 +49,7 @@ const FIELD_SYNONYMS = {
   si:             ['Status of System Integrator', 'System Integrator', 'SI'],
   notification:   ['Status of Toll Notification', 'Toll Notification', 'Notification'],
   operator:       ['Name of Toll Operator', 'Toll Operator', 'Operator'],
+  remark:         ['Remark', 'Remarks', 'Comment', 'Comments'],
 } as const;
 
 type FieldKey = keyof typeof FIELD_SYNONYMS;
@@ -182,7 +183,7 @@ const TEMPLATE_COLUMNS: TemplateColumn[] = [
   { header: 'Latitude', width: 11 },
   { header: 'Longitude', width: 11 },
   { header: 'Name of Road', width: 32 },
-  { header: 'SH/Bridges Name', width: 14 },
+  { header: 'SH/Bridge Name', width: 14 },
   { header: 'Division', width: 16 },
   { header: 'Length of Road 2 Lane (without Str)', width: 18 },
   { header: 'Length of Road >=4 Lane (without Str)', width: 20 },
@@ -200,6 +201,7 @@ const TEMPLATE_COLUMNS: TemplateColumn[] = [
   { header: 'Status of System Integrator', width: 22, statusField: 'system_integrator' },
   { header: 'Status of Toll Notification', width: 22, statusField: 'toll_notification' },
   { header: 'Name of Toll Operator', width: 22, statusField: 'toll_operator' },
+  { header: 'Remark', width: 40 },
 ];
 
 // Excel's `formulae: ['"a,b,c"']` list-validation form has a ~255-char limit.
@@ -419,6 +421,7 @@ uploadRouter.post('/plazas/bulk-upload', requireRole('editor', 'admin'), upload.
           siStatusId: si.id,
           notificationStatusId: notif.id,
           operatorStatusId: operator.id,
+          remark: get(row, 'remark') || null,
           updatedBy: req.user?.id ?? null,
         });
         imported++;

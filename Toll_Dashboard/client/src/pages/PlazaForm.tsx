@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { api, type FiltersResponse, type PlazaDetail } from '../lib/api';
+import { motion, useReducedMotion } from 'motion/react';
+import { api, type FiltersResponse, type PlazaDetail, type PlazaFile } from '../lib/api';
 import { Header } from '../components/Header';
+import { ImageLightbox } from '../components/ImageLightbox';
 import { dashboardReturnUrl } from '../lib/dashboardReturn';
+import {
+  CONTRACTOR_NAME_MAX, FOREST_ISSUE_OPTIONS, FOREST_ISSUE_TEXT_MAX, RFP_FLOATED,
+  normaliseIndianMobile,
+} from '../lib/labels';
 
 type Props = { mode: 'new' | 'edit' };
 
@@ -28,6 +34,11 @@ type FormState = {
   siStatusId: string;
   notificationStatusId: string;
   operatorStatusId: string;
+  remark: string;
+  forestIssue: '' | 'Yes' | 'No';
+  forestIssueText: string;
+  contractorName: string;
+  contractorContact: string;
 };
 
 const empty: FormState = {
@@ -36,6 +47,8 @@ const empty: FormState = {
   roadLen2laneKm: '', roadLen4laneKm: '', structLen2laneKm: '', structLen4laneKm: '',
   apc: '', plazaTypeRaw: '', locationFinalized: '',
   civilStatusId: '', layoutStatusId: '', siStatusId: '', notificationStatusId: '', operatorStatusId: '',
+  remark: '',
+  forestIssue: '', forestIssueText: '', contractorName: '', contractorContact: '',
 };
 
 export function PlazaForm({ mode }: Props) {
@@ -46,7 +59,14 @@ export function PlazaForm({ mode }: Props) {
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [plazaId, setPlazaId] = useState<number | null>(null);
-  const [files, setFiles] = useState<PlazaDetail['files']>([]);
+  const [files, setFiles] = useState<PlazaFile[]>([]);
+  const [fileHistory, setFileHistory] = useState<PlazaFile[]>([]);
+  const [lightbox, setLightbox] = useState<PlazaFile | null>(null);
+  // CR-UI (2026-12-10): photo sort — capture date first (newest), fall back
+  // to upload date. Entries with no capture date sort to the bottom.
+  const [photoSortKey, setPhotoSortKey] = useState<'capturedAt' | 'uploadedAt'>('capturedAt');
+  const [photoSortDir, setPhotoSortDir] = useState<'desc' | 'asc'>('desc');
+  const reduced = useReducedMotion();
 
   useEffect(() => {
     api<FiltersResponse>('/filters').then(setFilters);
@@ -57,6 +77,7 @@ export function PlazaForm({ mode }: Props) {
       api<PlazaDetail>(`/plazas/${id}`).then((p) => {
         setPlazaId(p.id);
         setFiles(p.files);
+        setFileHistory(p.fileHistory ?? []);
         setState({
           plazaCode: p.plazaCode ?? '',
           plazaName: p.plazaName ?? '',
@@ -79,6 +100,11 @@ export function PlazaForm({ mode }: Props) {
           siStatusId: p.siStatusId != null ? String(p.siStatusId) : '',
           notificationStatusId: p.notificationStatusId != null ? String(p.notificationStatusId) : '',
           operatorStatusId: p.operatorStatusId != null ? String(p.operatorStatusId) : '',
+          remark: p.remark ?? '',
+          forestIssue: p.forestIssue ?? '',
+          forestIssueText: p.forestIssueText ?? '',
+          contractorName: p.contractorName ?? '',
+          contractorContact: p.contractorContact ?? '',
         });
       });
     }
@@ -97,6 +123,16 @@ export function PlazaForm({ mode }: Props) {
     return { roadTotal, structTotal, total, equivalent };
   }, [state]);
 
+  // CR-04: contractor fields only show when Status of System Integrator
+  // resolves to "RFP Floated" in the shared status_options vocabulary. We
+  // compare option ids so we don't trip over label changes.
+  const siIsRfpFloated = useMemo(() => {
+    if (!filters || !state.siStatusId) return false;
+    const opt = filters.statusOptions.system_integrator
+      .find((o) => String(o.id) === state.siStatusId);
+    return opt?.label === RFP_FLOATED;
+  }, [filters, state.siStatusId]);
+
   function validate(): Record<string, string> {
     const e: Record<string, string> = {};
     if (!state.roadName.trim()) e.roadName = 'Required';
@@ -113,6 +149,21 @@ export function PlazaForm({ mode }: Props) {
     if (state.longitude !== '') {
       const n = Number(state.longitude);
       if (!Number.isFinite(n) || n < 83 || n > 89) e.longitude = 'Expected 83–89 for Bihar';
+    }
+    if (state.forestIssue === 'Yes' && !state.forestIssueText.trim()) {
+      e.forestIssueText = 'Required when Forest Issues = Yes';
+    }
+    if (state.forestIssueText.length > FOREST_ISSUE_TEXT_MAX) {
+      e.forestIssueText = `At most ${FOREST_ISSUE_TEXT_MAX} characters`;
+    }
+    if (siIsRfpFloated) {
+      const name = state.contractorName.trim();
+      if (name && (name.length < 2 || name.length > CONTRACTOR_NAME_MAX)) {
+        e.contractorName = `Must be 2–${CONTRACTOR_NAME_MAX} characters`;
+      }
+      if (state.contractorContact.trim() && !normaliseIndianMobile(state.contractorContact)) {
+        e.contractorContact = 'Enter a 10-digit Indian mobile number starting 6–9';
+      }
     }
     return e;
   }
@@ -146,6 +197,20 @@ export function PlazaForm({ mode }: Props) {
       siStatusId: state.siStatusId ? Number(state.siStatusId) : null,
       notificationStatusId: state.notificationStatusId ? Number(state.notificationStatusId) : null,
       operatorStatusId: state.operatorStatusId ? Number(state.operatorStatusId) : null,
+      remark: state.remark.trim() === '' ? null : state.remark,
+      forestIssue: state.forestIssue === '' ? null : state.forestIssue,
+      forestIssueText:
+        state.forestIssue === 'Yes' && state.forestIssueText.trim() !== ''
+          ? state.forestIssueText.trim()
+          : null,
+      // Server mirrors this rule, but drop the values client-side too so the
+      // request doesn't carry stale contractor data when SI isn't RFP Floated.
+      contractorName: siIsRfpFloated && state.contractorName.trim()
+        ? state.contractorName.trim()
+        : null,
+      contractorContact: siIsRfpFloated && state.contractorContact.trim()
+        ? normaliseIndianMobile(state.contractorContact)
+        : null,
     };
     try {
       if (mode === 'new') {
@@ -177,6 +242,7 @@ export function PlazaForm({ mode }: Props) {
     }
     const refreshed = await api<PlazaDetail>(`/plazas/${plazaId}`);
     setFiles(refreshed.files);
+    setFileHistory(refreshed.fileHistory ?? []);
   }
 
   async function deleteFile(fileId: number) {
@@ -186,29 +252,111 @@ export function PlazaForm({ mode }: Props) {
     setFiles(files.filter((f) => f.id !== fileId));
   }
 
-  if (!filters) return <div className="p-8">Loading…</div>;
+  // CR-UI (2026-12-10): memoised photo list for the attachments grid.
+  // Sorted by user choice; null capture dates always drop to the bottom
+  // so photos with no EXIF date remain visible but deprioritised.
+  const sortedPhotos = useMemo(() => {
+    const imgs = files.filter((f) => f.kind === 'geo_image');
+    const toTime = (s: string | null) => (s ? new Date(s).getTime() : NaN);
+    return [...imgs].sort((a, b) => {
+      const av = toTime(a[photoSortKey]);
+      const bv = toTime(b[photoSortKey]);
+      const aMiss = !Number.isFinite(av);
+      const bMiss = !Number.isFinite(bv);
+      if (aMiss && bMiss) return 0;
+      if (aMiss) return 1;
+      if (bMiss) return -1;
+      return photoSortDir === 'desc' ? bv - av : av - bv;
+    });
+  }, [files, photoSortKey, photoSortDir]);
+
+  const pdfFiles = useMemo(() => files.filter((f) => f.kind === 'pdf'), [files]);
+  const historyForActive = useMemo(
+    () => (lightbox
+      ? fileHistory.filter((h) => h.kind === lightbox.kind && h.supersededById === lightbox.id)
+      : []),
+    [fileHistory, lightbox],
+  );
+
+  if (!filters) {
+    return (
+      <div className="min-h-full">
+        <Header dataAsOf={null} />
+        <div className="max-w-4xl mx-auto px-4 py-10 space-y-4">
+          <div className="skeleton h-28 rounded-2xl glass" />
+          <div className="skeleton h-64 rounded-2xl glass" />
+          <div className="skeleton h-48 rounded-2xl glass" />
+        </div>
+      </div>
+    );
+  }
 
   const set = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setState({ ...state, [k]: e.target.value });
 
-  return (
-    <div className="min-h-full">
-      <Header dataAsOf={null} />
-      <main className="max-w-4xl mx-auto px-4 py-6">
-        <div className="flex items-center justify-between mb-5">
-          <h1 className="font-heading text-2xl font-bold">
-            {mode === 'new' ? 'Add toll plaza' : `Edit toll plaza #${plazaId ?? ''}`}
-          </h1>
-          <button onClick={() => nav(dashboardReturnUrl())} className="text-sm underline">Back to dashboard</button>
-        </div>
+  const sectionMotion = reduced
+    ? {}
+    : {
+        initial: { opacity: 0, y: 14 },
+        whileInView: { opacity: 1, y: 0 },
+        viewport: { once: true, margin: '-40px' },
+        transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] },
+      };
 
-        <FormSection title="Identification">
+  let step = 0;
+  const nextStep = () => ++step;
+
+  return (
+    <div className="min-h-full pb-28">
+      <Header dataAsOf={null} />
+
+      {/* Hero banner — gradient matches the brand burgundy→crimson used elsewhere. */}
+      <div
+        className="relative overflow-hidden"
+        style={{
+          background:
+            'linear-gradient(120deg, #8F1238 0%, #B51F45 55%, #2563EB 140%)',
+        }}
+      >
+        <div className="absolute inset-0 pointer-events-none opacity-30"
+          style={{
+            backgroundImage:
+              'radial-gradient(circle at 20% 20%, rgba(255,255,255,0.35), transparent 42%), radial-gradient(circle at 80% 70%, rgba(255,255,255,0.18), transparent 46%)',
+          }}
+        />
+        <div className="relative max-w-4xl mx-auto px-4 py-8 text-white">
+          <button
+            onClick={() => nav(dashboardReturnUrl())}
+            className="inline-flex items-center gap-1 text-sm text-white/85 hover:text-white transition"
+          >
+            <span aria-hidden>←</span> Back to dashboard
+          </button>
+          <div className="mt-2 flex items-center gap-3">
+            <div className="h-10 w-10 rounded-lg bg-white/15 backdrop-blur flex items-center justify-center text-lg">
+              {mode === 'new' ? '✦' : '✎'}
+            </div>
+            <div>
+              <h1 className="font-heading text-2xl md:text-3xl font-bold leading-tight">
+                {mode === 'new' ? 'Add toll plaza' : `Edit toll plaza #${plazaId ?? ''}`}
+              </h1>
+              <p className="text-sm text-white/80 mt-0.5">
+                {mode === 'new'
+                  ? 'Capture identification, location, lengths and status in one place.'
+                  : 'Update plaza details and manage attached documents.'}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <main className="max-w-4xl mx-auto px-4 py-8">
+        <FormSection step={nextStep()} title="Identification" caption="Core identity of the plaza" motionProps={sectionMotion}>
           <Field label="Toll Plaza Code"><input className={inputCls} value={state.plazaCode} onChange={set('plazaCode')} /></Field>
           <Field label="Name of Toll Plaza"><input className={inputCls} value={state.plazaName} onChange={set('plazaName')} /></Field>
-          <Field label="Name of Road *" error={errors.roadName}><input className={inputCls} value={state.roadName} onChange={set('roadName')} /></Field>
-          <Field label="SH/Bridges Name *" error={errors.shName}><input className={inputCls} value={state.shName} onChange={set('shName')} placeholder="e.g. SH-85 or Bridge" /></Field>
-          <Field label="Division *" error={errors.divisionId}>
-            <select className={inputCls} value={state.divisionId} onChange={set('divisionId')}>
+          <Field label="Name of Road" required error={errors.roadName}><input className={inputCls + errorCls(errors.roadName)} value={state.roadName} onChange={set('roadName')} /></Field>
+          <Field label="SH/Bridge Name" required error={errors.shName}><input className={inputCls + errorCls(errors.shName)} value={state.shName} onChange={set('shName')} placeholder="e.g. SH-85 or Bridge" /></Field>
+          <Field label="Division" required error={errors.divisionId}>
+            <select className={inputCls + errorCls(errors.divisionId)} value={state.divisionId} onChange={set('divisionId')}>
               <option value="">Select…</option>
               {filters.divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
@@ -217,23 +365,25 @@ export function PlazaForm({ mode }: Props) {
           <Field label="Chainage (km+m)"><input className={inputCls} value={state.chainageRaw} onChange={set('chainageRaw')} placeholder="13+800" /></Field>
         </FormSection>
 
-        <FormSection title="Location">
-          <Field label="Latitude" error={errors.latitude}><input className={inputCls} value={state.latitude} onChange={set('latitude')} inputMode="decimal" /></Field>
-          <Field label="Longitude" error={errors.longitude}><input className={inputCls} value={state.longitude} onChange={set('longitude')} inputMode="decimal" /></Field>
+        <FormSection step={nextStep()} title="Location" caption="GPS coordinates (Bihar bounds: 24–28°N, 83–89°E)" motionProps={sectionMotion}>
+          <Field label="Latitude" error={errors.latitude}><input className={inputCls + errorCls(errors.latitude)} value={state.latitude} onChange={set('latitude')} inputMode="decimal" /></Field>
+          <Field label="Longitude" error={errors.longitude}><input className={inputCls + errorCls(errors.longitude)} value={state.longitude} onChange={set('longitude')} inputMode="decimal" /></Field>
         </FormSection>
 
-        <FormSection title="Lengths (km) — totals computed">
-          <Field label="Road 2 Lane"><input className={inputCls} value={state.roadLen2laneKm} onChange={set('roadLen2laneKm')} inputMode="decimal" /></Field>
-          <Field label="Road >=4 Lane"><input className={inputCls} value={state.roadLen4laneKm} onChange={set('roadLen4laneKm')} inputMode="decimal" /></Field>
-          <Field label="Structure >60m 2 Lane"><input className={inputCls} value={state.structLen2laneKm} onChange={set('structLen2laneKm')} inputMode="decimal" /></Field>
-          <Field label="Structure >60m >=4 Lane"><input className={inputCls} value={state.structLen4laneKm} onChange={set('structLen4laneKm')} inputMode="decimal" /></Field>
-          <Readonly label="Total Road Length (km)" value={totals.roadTotal.toFixed(3)} />
-          <Readonly label="Total Structure Length (km)" value={totals.structTotal.toFixed(3)} />
-          <Readonly label="Total Length (km)" value={totals.total.toFixed(3)} />
-          <Readonly label="Equivalent Length (km)" value={totals.equivalent.toFixed(3)} />
+        <FormSection step={nextStep()} title="Lengths" caption="Totals are computed automatically" motionProps={sectionMotion}>
+          <Field label="Road 2 Lane (km)"><input className={inputCls} value={state.roadLen2laneKm} onChange={set('roadLen2laneKm')} inputMode="decimal" /></Field>
+          <Field label="Road ≥4 Lane (km)"><input className={inputCls} value={state.roadLen4laneKm} onChange={set('roadLen4laneKm')} inputMode="decimal" /></Field>
+          <Field label="Structure >60m 2 Lane (km)"><input className={inputCls} value={state.structLen2laneKm} onChange={set('structLen2laneKm')} inputMode="decimal" /></Field>
+          <Field label="Structure >60m ≥4 Lane (km)"><input className={inputCls} value={state.structLen4laneKm} onChange={set('structLen4laneKm')} inputMode="decimal" /></Field>
+          <div className="md:col-span-2 grid grid-cols-2 md:grid-cols-4 gap-3 mt-1">
+            <MetricTile label="Road total" value={totals.roadTotal.toFixed(3)} unit="km" />
+            <MetricTile label="Structure total" value={totals.structTotal.toFixed(3)} unit="km" />
+            <MetricTile label="Total length" value={totals.total.toFixed(3)} unit="km" />
+            <MetricTile label="Equivalent" value={totals.equivalent.toFixed(3)} unit="km" highlight />
+          </div>
         </FormSection>
 
-        <FormSection title="Plaza">
+        <FormSection step={nextStep()} title="Plaza" caption="Classification and planning fields" motionProps={sectionMotion}>
           <Field label="Type of Plaza">
             <select className={inputCls} value={state.plazaTypeRaw} onChange={set('plazaTypeRaw')}>
               <option value="">Not specified</option>
@@ -255,80 +405,331 @@ export function PlazaForm({ mode }: Props) {
           </Field>
         </FormSection>
 
-        <FormSection title="Statuses">
+        <FormSection step={nextStep()} title="Statuses" caption="Current stage of each workstream" motionProps={sectionMotion}>
           <StatusSelect label="Civil Work" value={state.civilStatusId} opts={filters.statusOptions.civil} onChange={set('civilStatusId')} />
           <StatusSelect label="Layout" value={state.layoutStatusId} opts={filters.statusOptions.layout} onChange={set('layoutStatusId')} />
           <StatusSelect label="System Integrator" value={state.siStatusId} opts={filters.statusOptions.system_integrator} onChange={set('siStatusId')} />
+          {siIsRfpFloated && (
+            <>
+              <Field label="Name of Contractor" error={errors.contractorName}>
+                <input
+                  className={inputCls + errorCls(errors.contractorName)}
+                  value={state.contractorName}
+                  onChange={(e) => setState({ ...state, contractorName: e.target.value })}
+                  maxLength={CONTRACTOR_NAME_MAX}
+                  autoComplete="off"
+                />
+              </Field>
+              <Field label="Contact Number" error={errors.contractorContact}>
+                <input
+                  className={inputCls + errorCls(errors.contractorContact)}
+                  value={state.contractorContact}
+                  onChange={(e) => setState({ ...state, contractorContact: e.target.value })}
+                  inputMode="tel"
+                  autoComplete="off"
+                  placeholder="10-digit Indian mobile"
+                />
+              </Field>
+            </>
+          )}
           <StatusSelect label="Toll Notification" value={state.notificationStatusId} opts={filters.statusOptions.toll_notification} onChange={set('notificationStatusId')} />
           <StatusSelect label="Toll Operator" value={state.operatorStatusId} opts={filters.statusOptions.toll_operator} onChange={set('operatorStatusId')} />
         </FormSection>
 
-        <FormSection title="Attachments">
-          {!plazaId && <div className="col-span-2 text-sm text-grey">Save the plaza first to enable attachments.</div>}
-          {plazaId && (
-            <>
-              <FileUploader label="PDF document" accept="application/pdf" onFile={(f) => uploadFile('pdf', f)} />
-              <FileUploader label="Geolocation image (JPG/PNG)" accept="image/jpeg,image/png" onFile={(f) => uploadFile('geo_image', f)} />
-              <div className="col-span-2 space-y-1">
-                {files.map((f) => (
-                  <div key={f.id} className="flex items-center justify-between border border-bord rounded px-3 py-2">
-                    <div className="truncate">
-                      <span className="font-semibold">{f.kind === 'pdf' ? 'PDF' : 'Image'}:</span> {f.originalName}
-                      <span className="ml-2 text-xs text-grey">{(f.sizeBytes / 1024).toFixed(0)} KB</span>
-                      {f.exifLat && f.exifLong && (
-                        <span className="ml-2 text-xs text-warn">EXIF: {f.exifLat}, {f.exifLong}</span>
-                      )}
-                    </div>
-                    <button onClick={() => deleteFile(f.id)} className="text-bad text-sm font-semibold">Delete</button>
-                  </div>
-                ))}
-              </div>
-            </>
+        <FormSection step={nextStep()} title="Forest Issues" caption="Flag environmental clearance concerns" motionProps={sectionMotion}>
+          <Field label="Forest Issues">
+            <select
+              className={inputCls}
+              value={state.forestIssue}
+              onChange={(e) => setState({
+                ...state,
+                forestIssue: e.target.value as FormState['forestIssue'],
+                // Clearing to No / blank: keep the text in memory so the user
+                // doesn't lose their typing until the save actually clears it.
+              })}
+            >
+              <option value="">Not recorded</option>
+              {FOREST_ISSUE_OPTIONS.map((o) => (
+                <option key={o} value={o}>{o}</option>
+              ))}
+            </select>
+          </Field>
+          {state.forestIssue === 'Yes' && (
+            <Field label={`Details (${state.forestIssueText.length}/${FOREST_ISSUE_TEXT_MAX})`} error={errors.forestIssueText}>
+              <textarea
+                className={`${inputCls} min-h-[96px]${errorCls(errors.forestIssueText)}`}
+                value={state.forestIssueText}
+                onChange={(e) => setState({ ...state, forestIssueText: e.target.value })}
+                maxLength={FOREST_ISSUE_TEXT_MAX}
+                aria-live="polite"
+                required
+              />
+            </Field>
           )}
         </FormSection>
 
-        <div className="flex gap-2 justify-end mt-6">
-          <button onClick={() => nav(dashboardReturnUrl())} className="px-4 py-2 border border-bord rounded">Cancel</button>
-          <button
-            onClick={save}
-            disabled={!valid || saving}
-            className="bg-accent text-white font-semibold px-5 py-2 rounded disabled:opacity-50"
-          >
-            {saving ? 'Saving…' : mode === 'new' ? 'Create plaza' : 'Save changes'}
-          </button>
-        </div>
+        <FormSection step={nextStep()} title="Remark" caption="Anything else worth noting" motionProps={sectionMotion}>
+          <div className="md:col-span-2">
+            <label className="block text-xs font-semibold text-grey mb-1.5 tracking-wide uppercase">Remark</label>
+            <textarea
+              className={`${inputCls} min-h-[112px]`}
+              value={state.remark}
+              onChange={(e) => setState({ ...state, remark: e.target.value })}
+              maxLength={2000}
+              placeholder="Free-text notes for this plaza"
+            />
+            <div className="mt-1 text-[11px] text-grey text-right">{state.remark.length}/2000</div>
+          </div>
+        </FormSection>
+
+        <FormSection step={nextStep()} title="Attachments" caption="PDF documents and geo-tagged images" motionProps={sectionMotion}>
+          {!plazaId && (
+            <div className="md:col-span-2 rounded-xl border border-dashed border-bord glass-soft px-4 py-6 text-base text-grey text-center">
+              Save the plaza first to enable attachments.
+            </div>
+          )}
+          {plazaId && (
+            <>
+              <FileUploader label="PDF document" accept="application/pdf" onFile={(f) => uploadFile('pdf', f)} icon="📄" />
+              <FileUploader label="Geolocation image" accept="image/jpeg,image/png" onFile={(f) => uploadFile('geo_image', f)} icon="📍" />
+
+              {/* CR-UI (2026-12-10): geo_image gallery — thumbnail grid with
+                  sort controls. PDFs continue to show as a simple list below. */}
+              {sortedPhotos.length > 0 && (
+                <div className="md:col-span-2 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-grey font-semibold uppercase tracking-wide">
+                      Photos ({sortedPhotos.length})
+                    </span>
+                    <span className="ml-auto flex items-center gap-1.5">
+                      <label className="text-grey">Sort by</label>
+                      <select
+                        value={photoSortKey}
+                        onChange={(e) => setPhotoSortKey(e.target.value as 'capturedAt' | 'uploadedAt')}
+                        className="px-2 py-1 text-xs border border-bord rounded bg-card"
+                      >
+                        <option value="capturedAt">Capture date</option>
+                        <option value="uploadedAt">Upload date</option>
+                      </select>
+                      <select
+                        value={photoSortDir}
+                        onChange={(e) => setPhotoSortDir(e.target.value as 'desc' | 'asc')}
+                        className="px-2 py-1 text-xs border border-bord rounded bg-card"
+                      >
+                        <option value="desc">Newest first</option>
+                        <option value="asc">Oldest first</option>
+                      </select>
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {sortedPhotos.map((f) => (
+                      <div key={f.id} className="relative group border border-bord rounded-xl overflow-hidden glass-soft">
+                        <button
+                          type="button"
+                          onClick={() => setLightbox(f)}
+                          className="block w-full text-left"
+                        >
+                          <img
+                            src={`/api/plazas/${plazaId}/files/${f.id}`}
+                            alt={f.originalName}
+                            className="w-full h-32 object-cover bg-black/5"
+                            loading="lazy"
+                          />
+                          <div className="p-2 text-[11px] space-y-0.5">
+                            <div className="truncate font-medium text-ink">{f.originalName}</div>
+                            <div className="text-grey">Captured: {formatShortDate(f.capturedAt)}</div>
+                            <div className="text-grey">Uploaded: {formatShortDate(f.uploadedAt)}</div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteFile(f.id)}
+                          aria-label={`Delete ${f.originalName}`}
+                          className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 focus:opacity-100 bg-bad/90 text-white text-[11px] font-semibold rounded px-2 py-1 transition"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {pdfFiles.length > 0 && (
+                <div className="md:col-span-2 space-y-2">
+                  {pdfFiles.map((f) => (
+                    <div
+                      key={f.id}
+                      className="group flex items-center justify-between gap-3 glass-soft rounded-xl px-3 py-2.5 hover:brightness-110 transition"
+                    >
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span className="shrink-0 h-8 w-8 rounded-lg bg-white/30 dark:bg-white/10 flex items-center justify-center text-base">
+                          📄
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-medium">{f.originalName}</div>
+                          <div className="text-[11px] text-grey">{(f.sizeBytes / 1024).toFixed(0)} KB</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <a
+                          href={`/api/plazas/${plazaId}/files/${f.id}?download=1`}
+                          download={f.originalName}
+                          className="text-xs text-accent font-semibold hover:underline"
+                        >
+                          Download
+                        </a>
+                        <button
+                          onClick={() => deleteFile(f.id)}
+                          className="shrink-0 text-bad text-sm font-semibold opacity-80 hover:opacity-100"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </FormSection>
       </main>
+
+      {lightbox && plazaId && (
+        <ImageLightbox
+          plazaId={plazaId}
+          file={lightbox}
+          history={historyForActive}
+          onClose={() => setLightbox(null)}
+        />
+      )}
+
+      {/* Sticky action bar — stays reachable while scrolling a long form. */}
+      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-bord glass-strong">
+        <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+          <div className="text-xs text-grey hidden sm:block">
+            {valid ? 'Ready to save' : 'Fill in required fields to continue'}
+          </div>
+          <div className="flex gap-2 ml-auto">
+            <button
+              onClick={() => nav(dashboardReturnUrl())}
+              className="px-5 py-2.5 rounded-xl glass-soft text-ink font-bold hover:brightness-110 transition"
+            >
+              Cancel
+            </button>
+            <motion.button
+              whileHover={reduced ? undefined : { scale: 1.02 }}
+              whileTap={reduced ? undefined : { scale: 0.98 }}
+              onClick={save}
+              disabled={!valid || saving}
+              className="text-white font-semibold px-6 py-2 rounded-lg shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition"
+              style={{
+                background:
+                  !valid || saving
+                    ? '#2563EB'
+                    : 'linear-gradient(90deg, #8F1238 0%, #B51F45 55%, #2563EB 140%)',
+              }}
+            >
+              {saving ? 'Saving…' : mode === 'new' ? 'Create plaza' : 'Save changes'}
+            </motion.button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
 
-const inputCls = 'w-full border border-bord bg-card text-ink rounded px-3 py-2 outline-none focus:border-accent';
+// Base control class — global CSS already gives inputs/selects their glass fill
+// and focus ring. We just supply width + padding here.
+const inputCls = 'w-full px-3 py-3 text-base';
 
-function FormSection({ title, children }: { title: string; children: React.ReactNode }) {
+function errorCls(err?: string) {
+  return err ? ' !border-bad focus:!ring-bad/25 focus:!border-bad' : '';
+}
+
+type SectionMotion = Record<string, unknown>;
+
+function FormSection({
+  step, title, caption, children, motionProps,
+}: {
+  step: number;
+  title: string;
+  caption?: string;
+  children: React.ReactNode;
+  motionProps: SectionMotion;
+}) {
   return (
-    <section className="bg-card border border-bord rounded-lg p-5 mb-4">
-      <h2 className="font-heading font-semibold uppercase tracking-wide text-sm text-grey mb-3">{title}</h2>
+    <motion.section
+      {...motionProps}
+      className="glass rounded-2xl p-5 md:p-6 mb-4 hover:brightness-[1.02] transition"
+    >
+      <header className="flex items-start gap-3 mb-4">
+        <div
+          className="shrink-0 h-8 w-8 rounded-full flex items-center justify-center text-white text-sm font-bold"
+          style={{ background: 'linear-gradient(135deg, #8F1238 0%, #2563EB 120%)' }}
+        >
+          {step}
+        </div>
+        <div className="min-w-0">
+          <h2 className="font-heading font-bold text-ink text-lg leading-tight">{title}</h2>
+          {caption && <p className="text-xs text-grey mt-0.5">{caption}</p>}
+        </div>
+      </header>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{children}</div>
-    </section>
+    </motion.section>
   );
 }
-function Field({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
+
+function Field({
+  label, required, error, children,
+}: {
+  label: string;
+  required?: boolean;
+  error?: string;
+  children: React.ReactNode;
+}) {
   return (
     <div>
-      <label className="block text-xs font-semibold text-grey mb-1">{label}</label>
+      <label className="block text-xs font-semibold text-grey mb-1.5 tracking-wide uppercase">
+        {label}
+        {required && <span className="text-bad ml-0.5">*</span>}
+      </label>
       {children}
-      {error && <div className="text-xs text-bad mt-1">{error}</div>}
+      {error && (
+        <div className="text-xs text-bad mt-1 flex items-center gap-1">
+          <span aria-hidden>⚠</span> {error}
+        </div>
+      )}
     </div>
   );
 }
-function Readonly({ label, value }: { label: string; value: string }) {
+
+function MetricTile({
+  label, value, unit, highlight,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+  highlight?: boolean;
+}) {
   return (
-    <div>
-      <label className="block text-xs font-semibold text-grey mb-1">{label}</label>
-      <div className="num font-semibold px-3 py-2 bg-page border border-bord rounded">{value}</div>
+    <div
+      className={
+        'rounded-lg border px-3 py-2.5 ' +
+        (highlight
+          ? 'border-accent/30 bg-accent/5'
+          : 'border-bord glass-soft')
+      }
+    >
+      <div className="text-[10px] uppercase tracking-wide text-grey font-semibold">{label}</div>
+      <div className="num font-bold text-ink text-lg leading-tight mt-0.5">
+        {value}
+        {unit && <span className="text-xs text-grey font-medium ml-1">{unit}</span>}
+      </div>
     </div>
   );
 }
+
 function StatusSelect({
   label, value, opts, onChange,
 }: {
@@ -346,19 +747,46 @@ function StatusSelect({
     </Field>
   );
 }
-function FileUploader({ label, accept, onFile }: { label: string; accept: string; onFile: (f: File) => void }) {
+
+function formatShortDate(s: string | null): string {
+  if (!s) return '—';
+  const d = new Date(s);
+  if (!Number.isFinite(d.getTime())) return '—';
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' });
+}
+
+function FileUploader({
+  label, accept, onFile, icon,
+}: {
+  label: string;
+  accept: string;
+  onFile: (f: File) => void;
+  icon: string;
+}) {
   return (
     <Field label={label}>
-      <input
-        type="file"
-        accept={accept}
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) onFile(f);
-          e.target.value = '';
-        }}
-        className="w-full text-sm"
-      />
+      <label
+        className="group cursor-pointer flex items-center gap-3 rounded-xl border border-dashed border-bord glass-soft px-4 py-4 hover:border-accent hover:bg-accent/10 transition"
+      >
+        <span className="h-10 w-10 rounded-lg glass-soft flex items-center justify-center text-lg">
+          {icon}
+        </span>
+        <span className="text-sm text-grey">
+          <span className="font-semibold text-ink">Click to upload</span> or drag a file
+          <br />
+          <span className="text-[11px]">{accept.replaceAll(',', ', ')}</span>
+        </span>
+        <input
+          type="file"
+          accept={accept}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onFile(f);
+            e.target.value = '';
+          }}
+          className="sr-only"
+        />
+      </label>
     </Field>
   );
 }

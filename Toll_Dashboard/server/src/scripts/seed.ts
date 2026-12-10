@@ -22,6 +22,9 @@ const STATUS_SEED: StatusSeed[] = [
 
   { field: 'toll_notification', label: 'In Process',          tone: 'progress',     sortOrder: 10 },
   { field: 'toll_notification', label: 'Yet to be Processed', tone: 'neutral',      sortOrder: 20 },
+  // CR-05 Update 2: Notified sits between the in-progress values and Not Feasible.
+  // Sort order 25 keeps the gap small so adding another value later stays easy.
+  { field: 'toll_notification', label: 'Notified',            tone: 'done',         sortOrder: 25 },
   { field: 'toll_notification', label: 'Not Feasible',        tone: 'not_feasible', sortOrder: 30 },
 
   { field: 'toll_operator', label: 'RFP Floated',  tone: 'progress',     sortOrder: 10 },

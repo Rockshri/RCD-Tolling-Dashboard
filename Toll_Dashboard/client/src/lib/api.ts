@@ -1,9 +1,11 @@
 export type StatusOption = { id: number; label: string; tone: string };
 export type Zone = { id: number; name: string };
-export type Division = { id: number; name: string; zoneId: number | null };
+export type Circle = { id: number; name: string; zoneId: number | null };
+export type Division = { id: number; name: string; zoneId: number | null; circleId: number | null };
 
 export type FiltersResponse = {
   zones: Zone[];
+  circles: Circle[];
   divisions: Division[];
   statusOptions: {
     civil: StatusOption[];
@@ -18,12 +20,15 @@ export type FiltersResponse = {
 
 export type CardRow = { statusId: number | null; label: string | null; tone: string | null; n: number };
 export type KpiBundle = {
+  // `plazas` counts every plaza matching the filter (kept for the invariant
+  // that card totals, table total and `plazas` agree). `tollPlazas`, `bsrdc`
+  // and `brpnnl` all EXCLUDE rows whose Status of Civil Work tone is
+  // 'not_feasible' (CR-03 Update 6 + CR-06 Edit 2). A blank civil status is
+  // still counted. CR-06 Edit 1 removed `divisions` — the Division card no
+  // longer appears in the strip.
   plazas: number;
-  roadKm: number;
-  structureKm: number;
-  divisions: number;
+  tollPlazas: number;
   notFeasible: number;
-  locationFinalized: number;
   bsrdc: number;
   brpnnl: number;
 };
@@ -43,6 +48,17 @@ export type PlazaRow = {
   roadName: string;
   shName: string | null;
   chainageRaw: string | null;
+  villageName: string | null;
+  latitude: string | null;
+  longitude: string | null;
+  roadLen2laneKm: string | null;
+  roadLen4laneKm: string | null;
+  structLen2laneKm: string | null;
+  structLen4laneKm: string | null;
+  roadLenTotalKm: string | null;
+  structLenTotalKm: string | null;
+  totalLenKm: string | null;
+  equivalentLenKm: string | null;
   apc: string | null;
   plazaTypeRaw: string | null;
   locationFinalized: string | null;
@@ -53,6 +69,13 @@ export type PlazaRow = {
   siId: number | null;
   notificationId: number | null;
   operatorId: number | null;
+  remark: string | null;
+  forestIssue: 'Yes' | 'No' | null;
+  forestIssueText: string | null;
+  contractorName: string | null;
+  contractorContact: string | null;
+  // CR-UI (2026-12-05): number of geo_image attachments; 0 when nothing uploaded.
+  geoImageCount: number;
 };
 
 export type PlazasResponse = {
@@ -72,6 +95,8 @@ export type PlazaDetail = {
   entryKind: string | null;
   divisionId: number | null;
   divisionName: string | null;
+  circleId: number | null;
+  circleName: string | null;
   villageName: string | null;
   chainageRaw: string | null;
   chainageM: number | null;
@@ -94,16 +119,33 @@ export type PlazaDetail = {
   siStatusId: number | null;
   notificationStatusId: number | null;
   operatorStatusId: number | null;
-  files: Array<{
-    id: number;
-    kind: 'pdf' | 'geo_image';
-    originalName: string;
-    mimeType: string;
-    sizeBytes: number;
-    exifLat: string | null;
-    exifLong: string | null;
-    uploadedAt: string;
-  }>;
+  remark: string | null;
+  forestIssue: 'Yes' | 'No' | null;
+  forestIssueText: string | null;
+  contractorName: string | null;
+  contractorContact: string | null;
+  files: PlazaFile[];
+  // CR-UI (2026-12-10): previous versions of files that were replaced by a
+  // newer upload. Always `supersededAt !== null` and sorted newest-replaced
+  // first. Empty when nothing has ever been replaced on this plaza.
+  fileHistory: PlazaFile[];
+};
+
+// CR-UI (2026-12-10): one row of plaza_files. `capturedAt` is the EXIF
+// DateTimeOriginal of the photo (null when EXIF is stripped); `supersededAt`
+// marks replaced versions.
+export type PlazaFile = {
+  id: number;
+  kind: 'pdf' | 'geo_image';
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  exifLat: string | null;
+  exifLong: string | null;
+  uploadedAt: string;
+  capturedAt: string | null;
+  supersededAt: string | null;
+  supersededById: number | null;
 };
 
 export class ApiError extends Error {

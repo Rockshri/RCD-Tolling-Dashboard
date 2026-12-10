@@ -1,0 +1,40 @@
+module.exports = {
+  apps: [
+    {
+      name: 'toll-api',
+      cwd: './server',
+      script: './dist/index.js',
+      exec_mode: 'fork',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production',
+        PORT: '4000',
+        CLIENT_ORIGIN: 'http://localhost:5173',
+      },
+      max_restarts: 10,
+      restart_delay: 2000,
+      out_file: './logs/api.out.log',
+      error_file: './logs/api.err.log',
+      merge_logs: true,
+      time: true,
+    },
+    {
+      name: 'toll-client',
+      cwd: './client',
+      script: './node_modules/serve/build/main.js',
+      args: '-s dist --no-clipboard --no-port-switching',
+      exec_mode: 'fork',
+      instances: 1,
+      env: {
+        NODE_ENV: 'production',
+        PORT: '5173',
+      },
+      max_restarts: 10,
+      restart_delay: 2000,
+      out_file: './logs/client.out.log',
+      error_file: './logs/client.err.log',
+      merge_logs: true,
+      time: true,
+    },
+  ],
+};

@@ -77,11 +77,13 @@ describe('filters + summary + plazas: invariant', () => {
     expect(civil.map((o) => o.label)).toEqual(['Work started', 'Not Feasible', 'Yet to be Started']);
   });
 
-  it('Toll Notification filter options are In Process, Yet to be Processed, Not Feasible in that order', async () => {
+  it('Toll Notification filter options are In Process, Yet to be Processed, Notified, Not Feasible in that order (CR-05 Update 2)', async () => {
     const res = await request(app).get('/api/filters');
     expect(res.status).toBe(200);
     const notif = res.body.statusOptions.toll_notification as Array<{ label: string }>;
-    expect(notif.map((o) => o.label)).toEqual(['In Process', 'Yet to be Processed', 'Not Feasible']);
+    expect(notif.map((o) => o.label)).toEqual([
+      'In Process', 'Yet to be Processed', 'Notified', 'Not Feasible',
+    ]);
   });
 
   it('filtering Layout: each option returns a non-negative count and sums do not exceed 92', async () => {
@@ -105,6 +107,22 @@ describe('filters + summary + plazas: invariant', () => {
     expect(res.body.rows[0].plazaCode).toBeNull();
   });
 
+  it('/filters returns circles with zoneId and divisions carry circleId (CR-06)', async () => {
+    const res = await request(app).get('/api/filters');
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.circles)).toBe(true);
+    for (const c of res.body.circles as Array<{ id: number; name: string; zoneId: number | null }>) {
+      expect(typeof c.id).toBe('number');
+      expect(typeof c.name).toBe('string');
+    }
+    // Every division should carry zoneId and circleId (both may be null until
+    // the backfill script has run, but the keys must exist on the shape).
+    for (const d of res.body.divisions as Array<{ id: number; name: string; zoneId: number | null; circleId: number | null }>) {
+      expect(d).toHaveProperty('zoneId');
+      expect(d).toHaveProperty('circleId');
+    }
+  });
+
   it('/filters returns Location Finalized options and plaza_type mix', async () => {
     const res = await request(app).get('/api/filters');
     expect(res.body.locationFinalizedOptions).toEqual(['Yes', 'Yet to be Finalized', 'Not-Feasible', 'No']);
@@ -115,14 +133,37 @@ describe('filters + summary + plazas: invariant', () => {
     expect(types).not.toContain('(1+1) X 2 = 4 LANE TOLL PLAZA(Stagereed)');
   });
 
-  it('new KPIs: bsrdc + brpnnl partition the 92-row dataset; locationFinalized is non-negative', async () => {
+  it('CR-06 KPI bundle: Toll Plazas / BSRDC / BRPNNL all exclude Not Feasible; divisions card removed', async () => {
     const res = await request(app).get('/api/summary');
     const k = res.body.kpis;
     expect(k.bsrdc).toBeGreaterThanOrEqual(0);
     expect(k.brpnnl).toBeGreaterThanOrEqual(0);
-    expect(k.bsrdc + k.brpnnl).toBeLessThanOrEqual(k.plazas);
-    expect(k.locationFinalized).toBeGreaterThanOrEqual(0);
-    expect(k.locationFinalized).toBeLessThanOrEqual(k.plazas);
+    // Toll Plazas card excludes rows whose Status of Civil Work tone is
+    // not_feasible (CR-03 Update 6).
+    expect(k.tollPlazas).toBe(k.plazas - k.notFeasible);
+    // CR-06 Edit 2: BSRDC + BRPNNL also exclude Not Feasible. Every plaza in
+    // the seed is either SH- or Bridge, so the sum should equal tollPlazas.
+    expect(k.bsrdc + k.brpnnl).toBe(k.tollPlazas);
+    // CR-06 Edit 1: Divisions Covered card removed (the Division filter
+    // list on /filters is unchanged — tested above).
+    expect(k).not.toHaveProperty('divisions');
+    // Historical removals still absent.
+    expect(k).not.toHaveProperty('locationFinalized');
+    expect(k).not.toHaveProperty('roadKm');
+  });
+
+  it('CR-06 Edit 2: filtering Civil Work = Not Feasible drops BSRDC and BRPNNL to 0', async () => {
+    // Look up the "Not Feasible" civil status id and filter by it.
+    const filters = await request(app).get('/api/filters');
+    const civil = filters.body.statusOptions.civil as Array<{ id: number; label: string }>;
+    const notFeasibleId = civil.find((o) => o.label === 'Not Feasible')?.id;
+    expect(notFeasibleId).toBeDefined();
+    const res = await request(app).get(`/api/summary?civil=${notFeasibleId}`);
+    const k = res.body.kpis;
+    expect(k.bsrdc).toBe(0);
+    expect(k.brpnnl).toBe(0);
+    // Table total for this filter stays equal to the Not Feasible count.
+    expect(k.plazas).toBeGreaterThan(0);
   });
 
   it('locationFinalized filter: accepts the 4 fixed values + "none"; rejects anything else', async () => {

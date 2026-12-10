@@ -1,12 +1,13 @@
-import { and, eq, ilike, inArray, isNull, or, SQL } from 'drizzle-orm';
+import { and, eq, ilike, inArray, isNull, not, or, SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { db } from './client.js';
-import { divisions, tollPlazas } from './schema.js';
+import { divisions, statusOptions, tollPlazas } from './schema.js';
 
 export type StatusFilter = number | 'none';
 
 export type Filters = {
   zone?: number;
+  circle?: number;
   division?: number;
   civil?: StatusFilter;
   layout?: StatusFilter;
@@ -16,6 +17,8 @@ export type Filters = {
   locationFinalized?: string | 'none';
   entryType?: 'road' | 'bridge';
   q?: string;
+  // Exclude plazas whose civil status option tone matches this value.
+  excludeCivilTone?: 'done' | 'progress' | 'pending' | 'not_feasible' | 'neutral';
 };
 
 const status = (col: AnyPgColumn, v?: StatusFilter): SQL | undefined =>
@@ -30,6 +33,12 @@ export function buildWhere(f: Filters): SQL | undefined {
       ? inArray(
           tollPlazas.divisionId,
           db.select({ id: divisions.id }).from(divisions).where(eq(divisions.zoneId, f.zone)),
+        )
+      : undefined,
+    f.circle !== undefined
+      ? inArray(
+          tollPlazas.divisionId,
+          db.select({ id: divisions.id }).from(divisions).where(eq(divisions.circleId, f.circle)),
         )
       : undefined,
     f.division !== undefined ? eq(tollPlazas.divisionId, f.division) : undefined,
@@ -50,6 +59,16 @@ export function buildWhere(f: Filters): SQL | undefined {
           ilike(tollPlazas.plazaName, `%${escapeLike(q)}%`),
           ilike(tollPlazas.plazaCode, `%${escapeLike(q)}%`),
           ilike(tollPlazas.shName, `%${escapeLike(q)}%`),
+        )
+      : undefined,
+    // Exclude plazas whose civil-status tone matches `excludeCivilTone`.
+    // Rows with a NULL civil status are kept (NULL is not a tone).
+    f.excludeCivilTone !== undefined
+      ? not(
+          inArray(
+            tollPlazas.civilStatusId,
+            db.select({ id: statusOptions.id }).from(statusOptions).where(eq(statusOptions.tone, f.excludeCivilTone)),
+          ),
         )
       : undefined,
   );

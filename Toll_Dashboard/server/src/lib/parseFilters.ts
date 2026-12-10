@@ -15,6 +15,7 @@ const locationFinalizedParam = z
 export const filtersSchema = z
   .object({
     zone: z.coerce.number().int().positive().optional(),
+    circle: z.coerce.number().int().positive().optional(),
     division: z.coerce.number().int().positive().optional(),
     civil: statusParam,
     layout: statusParam,
@@ -24,6 +25,12 @@ export const filtersSchema = z
     locationFinalized: locationFinalizedParam,
     entryType: z.enum(['road', 'bridge']).optional(),
     q: z.string().min(1).max(200).optional(),
+    // Exclude plazas whose civil-work status has the given tone. Used by the
+    // dashboard to hide Not Feasible plazas from the main register/charts by
+    // default; the "Show Not Feasible" button fetches without this filter.
+    excludeCivilTone: z
+      .enum(['done', 'progress', 'pending', 'not_feasible', 'neutral'])
+      .optional(),
   })
   .strict();
 
@@ -38,6 +45,7 @@ export function parseFilters(query: unknown): Filters {
   const parsed = filtersSchema.parse(forSchema);
   const f: Filters = {};
   if (parsed.zone !== undefined) f.zone = parsed.zone;
+  if (parsed.circle !== undefined) f.circle = parsed.circle;
   if (parsed.division !== undefined) f.division = parsed.division;
   if (parsed.civil !== undefined) f.civil = parsed.civil as StatusFilter;
   if (parsed.layout !== undefined) f.layout = parsed.layout as StatusFilter;
@@ -47,5 +55,6 @@ export function parseFilters(query: unknown): Filters {
   if (parsed.locationFinalized !== undefined) f.locationFinalized = parsed.locationFinalized;
   if (parsed.entryType !== undefined) f.entryType = parsed.entryType;
   if (parsed.q !== undefined) f.q = parsed.q;
+  if (parsed.excludeCivilTone !== undefined) f.excludeCivilTone = parsed.excludeCivilTone;
   return f;
 }

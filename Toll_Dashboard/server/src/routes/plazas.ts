@@ -2,11 +2,14 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { auditLog, divisions, plazaFiles, tollPlazas } from '../db/schema.js';
+import { auditLog, circles, divisions, plazaFiles, statusOptions, tollPlazas } from '../db/schema.js';
 import { buildWhere } from '../db/filters.js';
 import { parseFilters } from '../lib/parseFilters.js';
 import { requireRole } from '../lib/middleware.js';
-import { LOCATION_FINALIZED_OPTIONS } from '../lib/labels.js';
+import {
+  CONTRACTOR_NAME_MAX, CONTRACTOR_NAME_MIN, FOREST_ISSUE_OPTIONS, FOREST_ISSUE_TEXT_MAX,
+  LOCATION_FINALIZED_OPTIONS, normaliseIndianMobile,
+} from '../lib/labels.js';
 
 export const plazasRouter = Router();
 
@@ -55,6 +58,20 @@ plazasRouter.get('/plazas', async (req, res, next) => {
         roadName: tollPlazas.roadName,
         shName: tollPlazas.shName,
         chainageRaw: tollPlazas.chainageRaw,
+        villageName: tollPlazas.villageName,
+        // CR-05 Update 1 catalogue fields — lat/long + lengths now travel on the
+        // list response so the Customize Columns panel can render them without
+        // refetching per plaza.
+        latitude: tollPlazas.latitude,
+        longitude: tollPlazas.longitude,
+        roadLen2laneKm: tollPlazas.roadLen2laneKm,
+        roadLen4laneKm: tollPlazas.roadLen4laneKm,
+        structLen2laneKm: tollPlazas.structLen2laneKm,
+        structLen4laneKm: tollPlazas.structLen4laneKm,
+        roadLenTotalKm: tollPlazas.roadLenTotalKm,
+        structLenTotalKm: tollPlazas.structLenTotalKm,
+        totalLenKm: tollPlazas.totalLenKm,
+        equivalentLenKm: tollPlazas.equivalentLenKm,
         apc: tollPlazas.apc,
         plazaTypeRaw: tollPlazas.plazaTypeRaw,
         locationFinalized: tollPlazas.locationFinalized,
@@ -65,6 +82,20 @@ plazasRouter.get('/plazas', async (req, res, next) => {
         siId: tollPlazas.siStatusId,
         notificationId: tollPlazas.notificationStatusId,
         operatorId: tollPlazas.operatorStatusId,
+        remark: tollPlazas.remark,
+        forestIssue: tollPlazas.forestIssue,
+        forestIssueText: tollPlazas.forestIssueText,
+        contractorName: tollPlazas.contractorName,
+        contractorContact: tollPlazas.contractorContact,
+        // CR-UI (2026-12-05): geo_image count per plaza drives the new "Photo"
+        // column (View photo link, count badge when > 1). Correlated subquery —
+        // adds one extra integer per row, keeps the main list query fast.
+        geoImageCount: sql<number>`(
+          select count(*)::int
+            from plaza_files
+           where plaza_files.plaza_id = ${tollPlazas.id}
+             and plaza_files.kind = 'geo_image'
+        )`,
       })
       .from(tollPlazas)
       .leftJoin(divisions, eq(tollPlazas.divisionId, divisions.id))
@@ -100,16 +131,19 @@ plazasRouter.get('/plazas/:id', async (req, res, next) => {
       .select({
         plaza: tollPlazas,
         divisionName: divisions.name,
+        circleId: circles.id,
+        circleName: circles.name,
       })
       .from(tollPlazas)
       .leftJoin(divisions, eq(tollPlazas.divisionId, divisions.id))
+      .leftJoin(circles, eq(divisions.circleId, circles.id))
       .where(eq(tollPlazas.id, id))
       .limit(1);
     if (!row) {
       res.status(404).json({ error: 'Not found' });
       return;
     }
-    const files = await db
+    const allFiles = await db
       .select({
         id: plazaFiles.id,
         kind: plazaFiles.kind,
@@ -119,11 +153,33 @@ plazasRouter.get('/plazas/:id', async (req, res, next) => {
         exifLat: plazaFiles.exifLat,
         exifLong: plazaFiles.exifLong,
         uploadedAt: plazaFiles.uploadedAt,
+        capturedAt: plazaFiles.capturedAt,
+        supersededAt: plazaFiles.supersededAt,
+        supersededById: plazaFiles.supersededById,
       })
       .from(plazaFiles)
       .where(eq(plazaFiles.plazaId, id));
 
-    res.json({ ...row.plaza, divisionName: row.divisionName, files });
+    // CR-UI (2026-12-10): split active vs history so the client can render
+    // only the current geo_image in the main list and offer previous
+    // versions inside the lightbox.
+    const files = allFiles.filter((f) => f.supersededAt === null);
+    const fileHistory = allFiles
+      .filter((f) => f.supersededAt !== null)
+      .sort((a, b) => {
+        const av = a.supersededAt ? new Date(a.supersededAt as unknown as string).getTime() : 0;
+        const bv = b.supersededAt ? new Date(b.supersededAt as unknown as string).getTime() : 0;
+        return bv - av;
+      });
+
+    res.json({
+      ...row.plaza,
+      divisionName: row.divisionName,
+      circleId: row.circleId,
+      circleName: row.circleName,
+      files,
+      fileHistory,
+    });
   } catch (e) {
     next(e);
   }
@@ -151,7 +207,73 @@ const plazaInput = z.object({
   siStatusId: z.number().int().positive().nullish(),
   notificationStatusId: z.number().int().positive().nullish(),
   operatorStatusId: z.number().int().positive().nullish(),
+  remark: z.string().max(2000).nullish(),
+  forestIssue: z.enum(FOREST_ISSUE_OPTIONS).nullish(),
+  forestIssueText: z.string().trim().max(FOREST_ISSUE_TEXT_MAX)
+    // Reject control characters other than tab (0x09) and newline (0x0A) —
+    // keeps stored-XSS / PDF injection surface small while preserving line
+    // breaks per the spec.
+    .refine((s) => !s || !Array.from(s).some((c) => {
+      const code = c.charCodeAt(0);
+      return (code < 0x20 && code !== 0x09 && code !== 0x0A) || code === 0x7F;
+    }), 'Unsupported control characters')
+    .nullish(),
+  contractorName: z.string().trim().min(CONTRACTOR_NAME_MIN).max(CONTRACTOR_NAME_MAX).nullish(),
+  contractorContact: z.string().trim().max(20).nullish(),
 });
+
+async function isRfpFloatedStatus(statusId: number | null | undefined): Promise<boolean> {
+  if (statusId == null) return false;
+  const [row] = await db
+    .select({ field: statusOptions.field, label: statusOptions.label })
+    .from(statusOptions)
+    .where(eq(statusOptions.id, statusId))
+    .limit(1);
+  return row?.field === 'system_integrator' && row?.label === 'RFP Floated';
+}
+
+type PlazaInput = z.infer<typeof plazaInput>;
+type NormalisedCR04 = {
+  forestIssue: 'Yes' | 'No' | null;
+  forestIssueText: string | null;
+  contractorName: string | null;
+  contractorContact: string | null;
+};
+
+/**
+ * Apply the CR-04 cross-field rules (forest issue text ↔ Yes/No; contractor
+ * fields null unless SI status is RFP Floated). Mirrors the shape the DB
+ * CHECK constraints expect, so by the time Drizzle runs the INSERT/UPDATE the
+ * row is already compliant and we return a 400 before the DB would.
+ */
+async function normaliseCR04(data: PlazaInput): Promise<NormalisedCR04 | { error: string }> {
+  const forestIssue = data.forestIssue ?? null;
+  const trimmedText = data.forestIssueText?.trim() ?? '';
+  let forestIssueText: string | null;
+  if (forestIssue === 'Yes') {
+    if (trimmedText.length === 0) return { error: 'Forest Issue Details are required when Forest Issues = Yes' };
+    forestIssueText = trimmedText;
+  } else {
+    // Yes ⇒ text required; No or NULL ⇒ text must be NULL (CHECK constraint).
+    forestIssueText = null;
+  }
+
+  const isRfp = await isRfpFloatedStatus(data.siStatusId ?? null);
+  let contractorName: string | null = null;
+  let contractorContact: string | null = null;
+  if (isRfp) {
+    contractorName = data.contractorName?.trim() || null;
+    if (data.contractorContact?.trim()) {
+      const normalised = normaliseIndianMobile(data.contractorContact);
+      if (!normalised) return { error: 'Contact Number must be a valid 10-digit Indian mobile starting with 6–9' };
+      contractorContact = normalised;
+    }
+  }
+  // When SI is not RFP Floated we intentionally drop any contractor values
+  // the client sent (spec §4.3: "server applies the same rule as the form").
+
+  return { forestIssue, forestIssueText, contractorName, contractorContact };
+}
 
 function toStr(n: number | null | undefined): string | null {
   return n === null || n === undefined ? null : String(n);
@@ -166,6 +288,8 @@ function parseChainageMeters(raw: string | null | undefined): number | null {
 plazasRouter.post('/plazas', requireRole('editor', 'admin'), async (req, res, next) => {
   try {
     const data = plazaInput.parse(req.body);
+    const cr04 = await normaliseCR04(data);
+    if ('error' in cr04) { res.status(400).json({ error: cr04.error }); return; }
     const [row] = await db
       .insert(tollPlazas)
       .values({
@@ -191,6 +315,11 @@ plazasRouter.post('/plazas', requireRole('editor', 'admin'), async (req, res, ne
         siStatusId: data.siStatusId ?? null,
         notificationStatusId: data.notificationStatusId ?? null,
         operatorStatusId: data.operatorStatusId ?? null,
+        remark: data.remark ?? null,
+        forestIssue: cr04.forestIssue,
+        forestIssueText: cr04.forestIssueText,
+        contractorName: cr04.contractorName,
+        contractorContact: cr04.contractorContact,
       })
       .returning();
     res.status(201).json(row);
@@ -207,6 +336,8 @@ plazasRouter.put('/plazas/:id', requireRole('editor', 'admin'), async (req, res,
       return;
     }
     const data = plazaInput.parse(req.body);
+    const cr04 = await normaliseCR04(data);
+    if ('error' in cr04) { res.status(400).json({ error: cr04.error }); return; }
     const [before] = await db.select().from(tollPlazas).where(eq(tollPlazas.id, id)).limit(1);
     if (!before) {
       res.status(404).json({ error: 'Not found' });
@@ -236,6 +367,11 @@ plazasRouter.put('/plazas/:id', requireRole('editor', 'admin'), async (req, res,
       siStatusId: data.siStatusId ?? null,
       notificationStatusId: data.notificationStatusId ?? null,
       operatorStatusId: data.operatorStatusId ?? null,
+      remark: data.remark ?? null,
+      forestIssue: cr04.forestIssue,
+      forestIssueText: cr04.forestIssueText,
+      contractorName: cr04.contractorName,
+      contractorContact: cr04.contractorContact,
     };
 
     const diffRows: Array<typeof auditLog.$inferInsert> = [];

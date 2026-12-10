@@ -14,7 +14,8 @@ async function login(page: import('@playwright/test').Page) {
 
 test('login + dashboard loads with KPIs and status cards', async ({ page }) => {
   await login(page);
-  await expect(page.getByText(/Total Road Length/i)).toBeVisible();
+  // CR-03: "Total Road Length" KPI removed; "Toll Plazas" card is always there.
+  await expect(page.getByText('Toll Plazas', { exact: true })).toBeVisible();
   await expect(page.getByText(/Status of Civil Work/i)).toBeVisible();
   await expect(page.getByText(/Register/i)).toBeVisible();
 });
@@ -57,12 +58,18 @@ test('filter chip adds and removes a filter from the URL', async ({ page }) => {
   await expect(page).not.toHaveURL(/[?&]civil=/);
 });
 
-test('table header texts use the full status names (Change 7)', async ({ page }) => {
+test('default visible header matches the catalogue 16-column order (CR-05)', async ({ page }) => {
   await login(page);
+  // CR-05 Update 1 default view (16 columns: 15 CR-04 defaults + Remark),
+  // rendered in COLUMN_CATALOGUE order. Status of Toll Notification is in
+  // the catalogue but unticked by default.
   const expected = [
-    'S.No', 'Toll Plaza Code', 'Name of Road', 'Chainage', 'SH/Bridges Name', 'APC', 'Type of Plaza', 'Location Finalized',
+    'S.No', 'Toll Plaza Code', 'Name of Road', 'Chainage', 'Village Name',
+    'SH/Bridge Name', 'APC', 'Type of Plaza',
+    'Location Finalized',
     'Status of Civil Work', 'Status of Layout', 'Status of System Integrator',
-    'Status of Toll Notification', 'Name of Toll Operator',
+    'System Integrator Contractor details',
+    'Name of Toll Operator', 'Forest Issues', 'Remark',
   ];
   const headers = await page.locator('table thead th').allInnerTexts();
   expect(headers.map((s) => s.trim())).toEqual(expected);

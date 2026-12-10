@@ -8,6 +8,16 @@ describe('parseFilters', () => {
   it('coerces numeric filter ids', () => {
     expect(parseFilters({ zone: '2', division: '5' })).toEqual({ zone: 2, division: 5 });
   });
+  it('accepts circle as a numeric id (CR-06)', () => {
+    expect(parseFilters({ circle: '7' })).toEqual({ circle: 7 });
+    expect(parseFilters({ zone: '2', circle: '7', division: '5' })).toEqual({
+      zone: 2, circle: 7, division: 5,
+    });
+  });
+  it('rejects circle with invalid values', () => {
+    expect(() => parseFilters({ circle: '-1' })).toThrow();
+    expect(() => parseFilters({ circle: 'abc' })).toThrow();
+  });
   it('accepts "none" for status filters', () => {
     expect(parseFilters({ civil: 'none' })).toEqual({ civil: 'none' });
   });

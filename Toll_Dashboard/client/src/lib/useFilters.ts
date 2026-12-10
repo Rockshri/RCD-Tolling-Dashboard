@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-export type FilterKey = 'zone' | 'division' | 'civil' | 'layout' | 'si' | 'notification' | 'operator' | 'locationFinalized' | 'entryType' | 'q';
+export type FilterKey = 'zone' | 'circle' | 'division' | 'civil' | 'layout' | 'si' | 'notification' | 'operator' | 'locationFinalized' | 'entryType' | 'q';
 
 export type FilterState = Partial<Record<FilterKey, string>>;
 
@@ -10,7 +10,7 @@ export function useFilters() {
 
   const state = useMemo<FilterState>(() => {
     const o: FilterState = {};
-    (['zone', 'division', 'civil', 'layout', 'si', 'notification', 'operator', 'locationFinalized', 'entryType', 'q'] as FilterKey[]).forEach((k) => {
+    (['zone', 'circle', 'division', 'civil', 'layout', 'si', 'notification', 'operator', 'locationFinalized', 'entryType', 'q'] as FilterKey[]).forEach((k) => {
       const v = params.get(k);
       if (v != null && v !== '') o[k] = v;
     });

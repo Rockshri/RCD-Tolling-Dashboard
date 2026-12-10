@@ -1,10 +1,11 @@
 import { sql, SQL } from 'drizzle-orm';
 import {
   pgTable, pgEnum, serial, bigserial, integer, text, numeric,
-  boolean, timestamp, index, uniqueIndex,
+  boolean, timestamp, index, uniqueIndex, check,
 } from 'drizzle-orm/pg-core';
 
 export const roleEnum = pgEnum('user_role', ['viewer', 'editor', 'admin']);
+export const forestIssueEnum = pgEnum('forest_issue', ['Yes', 'No']);
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
@@ -55,10 +56,21 @@ export const zones = pgTable('zones', {
   name: text('name').notNull().unique(),
 });
 
+// CR-06: Bihar administrative hierarchy now has a Circle layer between Zone
+// and Division. Zone 1→N Circle 1→N Division. `circles.zoneId` and
+// `divisions.circleId` keep the relation; `divisions.zoneId` is retained as
+// a denormalised cache so the existing zone-filter query stays simple.
+export const circles = pgTable('circles', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull().unique(),
+  zoneId: integer('zone_id').references(() => zones.id),
+});
+
 export const divisions = pgTable('divisions', {
   id: serial('id').primaryKey(),
   name: text('name').notNull().unique(),
   zoneId: integer('zone_id').references(() => zones.id),
+  circleId: integer('circle_id').references(() => circles.id),
 });
 
 export const divisionAliases = pgTable('division_aliases', {
@@ -128,6 +140,17 @@ export const tollPlazas = pgTable('toll_plazas', {
   notificationStatusId: integer('notification_status_id').references(() => statusOptions.id),
   operatorStatusId: integer('operator_status_id').references(() => statusOptions.id),
 
+  remark: text('remark'),
+
+  // CR-04: Forest Issues (Yes/No enum + required details when Yes) and
+  // contractor details (shown only when Status of System Integrator = RFP Floated;
+  // the "only when RFP Floated" rule depends on status_options and is enforced
+  // in the service layer, not as a CHECK constraint).
+  forestIssue: forestIssueEnum('forest_issue'),
+  forestIssueText: text('forest_issue_text'),
+  contractorName: text('contractor_name'),
+  contractorContact: text('contractor_contact'),
+
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
   updatedBy: integer('updated_by'),
@@ -140,6 +163,20 @@ export const tollPlazas = pgTable('toll_plazas', {
   index('toll_plazas_operator_idx').on(t.operatorStatusId),
   index('toll_plazas_entry_kind_idx').on(t.entryKind),
   index('toll_plazas_location_finalized_idx').on(t.locationFinalized),
+  // Yes ⇒ text present (1–500 chars); No or NULL ⇒ text must be NULL. The
+  // coalesce + IS DISTINCT FROM form avoids NULL-triggered constraint passes.
+  check('forest_issue_text_chk', sql`(
+    (${t.forestIssue} IS NOT DISTINCT FROM 'Yes' AND coalesce(length(btrim(${t.forestIssueText})), 0) BETWEEN 1 AND 500)
+    OR (${t.forestIssue} IS DISTINCT FROM 'Yes' AND ${t.forestIssueText} IS NULL)
+  )`),
+  check(
+    'contractor_name_chk',
+    sql`${t.contractorName} IS NULL OR length(btrim(${t.contractorName})) BETWEEN 2 AND 100`,
+  ),
+  check(
+    'contractor_contact_chk',
+    sql`${t.contractorContact} IS NULL OR ${t.contractorContact} ~ '^[6-9][0-9]{9}$'`,
+  ),
 ]);
 
 export const plazaFiles = pgTable('plaza_files', {
@@ -154,6 +191,15 @@ export const plazaFiles = pgTable('plaza_files', {
   exifLong: numeric('exif_long', { precision: 9, scale: 6 }),
   uploadedBy: integer('uploaded_by'),
   uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),
+  // CR-UI (2026-12-10): versioning + capture date.
+  //  - supersededAt IS NULL  → this file is the current/active version.
+  //  - supersededAt/By set   → this row was replaced by a newer upload; the
+  //    file on disk is retained so the previous photo can still be viewed.
+  //  - capturedAt mirrors EXIF DateTimeOriginal (when the phone took the
+  //    picture); NULL when EXIF is missing (WhatsApp forwards, screen caps).
+  supersededAt: timestamp('superseded_at', { withTimezone: true }),
+  supersededById: integer('superseded_by'),
+  capturedAt: timestamp('captured_at', { withTimezone: true }),
 });
 
 export const auditLog = pgTable('audit_log', {

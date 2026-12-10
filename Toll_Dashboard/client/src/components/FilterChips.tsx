@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'motion/react';
 import type { FiltersResponse } from '../lib/api';
 import { useFilters, type FilterKey } from '../lib/useFilters';
 import { STATUS_FIELD_LABELS } from '../lib/labels';
@@ -19,6 +20,10 @@ export function FilterChips({ filters }: Props) {
   if (state.zone) {
     const z = filters.zones.find((x) => String(x.id) === state.zone);
     if (z) chips.push({ key: 'zone', label: `Zone: ${z.name}` });
+  }
+  if (state.circle) {
+    const c = (filters.circles ?? []).find((x) => String(x.id) === state.circle);
+    if (c) chips.push({ key: 'circle', label: `Circle: ${c.name}` });
   }
   if (state.division) {
     const d = filters.divisions.find((x) => String(x.id) === state.division);
@@ -45,17 +50,25 @@ export function FilterChips({ filters }: Props) {
 
   return (
     <div className="flex flex-wrap items-center gap-2 mb-4" aria-label="Active filters">
-      {chips.map((c) => (
-        <button
-          key={c.key + c.label}
-          onClick={() => set(c.key, undefined)}
-          className="group inline-flex items-center gap-1.5 bg-accent/10 border border-accent/30 text-ink text-sm px-2.5 py-1 rounded-full hover:bg-accent/20"
-        >
-          <span>{c.label}</span>
-          <span aria-hidden className="text-accent font-bold">×</span>
-          <span className="sr-only">remove filter</span>
-        </button>
-      ))}
+      <AnimatePresence initial={false}>
+        {chips.map((c) => (
+          <motion.button
+            key={c.key + c.label}
+            onClick={() => set(c.key, undefined)}
+            // Spec §9 micro-interaction window (150–250 ms).
+            layout
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.9 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+            className="group inline-flex items-center gap-1.5 bg-accent/10 border border-accent/30 text-ink text-sm px-2.5 py-1 rounded-full hover:bg-accent/20"
+          >
+            <span>{c.label}</span>
+            <span aria-hidden className="text-accent font-bold">×</span>
+            <span className="sr-only">remove filter</span>
+          </motion.button>
+        ))}
+      </AnimatePresence>
       <button onClick={clearAll} className="text-sm underline text-accent">Clear all</button>
     </div>
   );

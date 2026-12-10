@@ -82,7 +82,8 @@ export function BulkUploadModal({ open, onClose, onImported }: Props) {
           <div className="text-sm text-grey space-y-1.5">
             <p>Upload an <span className="font-semibold text-ink">.xlsx</span> workbook with a sheet named <span className="font-mono text-ink">Details of Toll</span>.</p>
             <p>Rows are <span className="font-semibold">appended</span> — nothing existing is deleted or edited. Invalid rows are skipped and reported below. Max file size: 10 MB.</p>
-            <p>Expected columns (A–X): S.No, Toll Plaza Code, Village Name, Chainage, Latitude, Longitude, Name of Road, SH Name, Division, lengths (J–N), APC, Type of Plaza, five statuses.</p>
+            <p>Template columns: S.No, Toll Plaza Code, Village Name, Chainage, Latitude, Longitude, Name of Road, SH/Bridge Name, Division, lengths (J–N), APC, Type of Plaza, Location Finalized, five statuses, Remark.</p>
+            <p>Circle and Zone are derived automatically from the Division column — they aren't in the template.</p>
           </div>
 
           <a

@@ -1,15 +1,24 @@
 import { Router } from 'express';
 import { asc, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { divisions, statusOptions, zones } from '../db/schema.js';
+import { circles, divisions, statusOptions, zones } from '../db/schema.js';
 import { LOCATION_FINALIZED_OPTIONS } from '../lib/labels.js';
 
 export const filtersRouter = Router();
 
 filtersRouter.get('/filters', async (_req, res) => {
-  const [z, d, s, t] = await Promise.all([
+  const [z, c, d, s, t] = await Promise.all([
     db.select().from(zones).orderBy(asc(zones.id)),
-    db.select().from(divisions).orderBy(asc(divisions.name)),
+    db.select().from(circles).orderBy(asc(circles.name)),
+    db
+      .select({
+        id: divisions.id,
+        name: divisions.name,
+        zoneId: divisions.zoneId,
+        circleId: divisions.circleId,
+      })
+      .from(divisions)
+      .orderBy(asc(divisions.name)),
     db.select().from(statusOptions).orderBy(asc(statusOptions.field), asc(statusOptions.sortOrder)),
     // Distinct plaza types ordered by frequency (most used first). Blank/empty
     // values are surfaced as "Not specified" so the form dropdown can offer
@@ -32,6 +41,7 @@ filtersRouter.get('/filters', async (_req, res) => {
 
   res.json({
     zones: z,
+    circles: c,
     divisions: d,
     statusOptions: byField,
     plazaTypes: t.rows as Array<{ type: string; n: number }>,

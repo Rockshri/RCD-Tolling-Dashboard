@@ -23,3 +23,20 @@ export const RFP_FLOATED = 'RFP Floated';
 
 export const LOCATION_FINALIZED_OPTIONS = ['Yes', 'Yet to be Finalized', 'Not-Feasible', 'No'] as const;
 export type LocationFinalized = (typeof LOCATION_FINALIZED_OPTIONS)[number];
+
+// CR-04 shared constants — mirror of server/src/lib/labels.ts.
+export const FOREST_ISSUE_OPTIONS = ['Yes', 'No'] as const;
+export type ForestIssue = (typeof FOREST_ISSUE_OPTIONS)[number];
+export const FOREST_ISSUE_TEXT_MAX = 500;
+export const CONTRACTOR_NAME_MIN = 2;
+export const CONTRACTOR_NAME_MAX = 100;
+export const NOT_ENTERED = 'Not entered';
+export const DASH = '—';
+
+/** Same algorithm as the server-side normaliser — kept in sync for form hints. */
+export function normaliseIndianMobile(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const digits = raw.replace(/[\s\-+()]/g, '');
+  const withoutPrefix = digits.replace(/^(?:91|0)(?=[6-9]\d{9}$)/, '');
+  return /^[6-9]\d{9}$/.test(withoutPrefix) ? withoutPrefix : null;
+}

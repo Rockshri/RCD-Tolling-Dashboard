@@ -24,6 +24,12 @@ export const RFP_FLOATED = 'RFP Floated';
 export const LOCATION_FINALIZED_OPTIONS = ['Yes', 'Yet to be Finalized', 'Not-Feasible', 'No'] as const;
 export type LocationFinalized = (typeof LOCATION_FINALIZED_OPTIONS)[number];
 
+// CR (2026-12-14): owning-agency options. Stored as plain text under the
+// toll_plazas_agency_chk CHECK constraint; no DB enum so the vocabulary can
+// grow without a schema migration if a third agency is ever added.
+export const AGENCY_OPTIONS = ['BSRDC', 'BRPNNL'] as const;
+export type Agency = (typeof AGENCY_OPTIONS)[number];
+
 // CR-04 shared constants used by schema check, API validation and UI.
 export const FOREST_ISSUE_OPTIONS = ['Yes', 'No'] as const;
 export type ForestIssue = (typeof FOREST_ISSUE_OPTIONS)[number];

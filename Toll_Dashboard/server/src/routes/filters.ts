@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { asc, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { circles, divisions, statusOptions, zones } from '../db/schema.js';
-import { LOCATION_FINALIZED_OPTIONS } from '../lib/labels.js';
+import { AGENCY_OPTIONS, LOCATION_FINALIZED_OPTIONS } from '../lib/labels.js';
 
 export const filtersRouter = Router();
 
@@ -46,5 +46,6 @@ filtersRouter.get('/filters', async (_req, res) => {
     statusOptions: byField,
     plazaTypes: t.rows as Array<{ type: string; n: number }>,
     locationFinalizedOptions: LOCATION_FINALIZED_OPTIONS,
+    agencyOptions: AGENCY_OPTIONS,
   });
 });

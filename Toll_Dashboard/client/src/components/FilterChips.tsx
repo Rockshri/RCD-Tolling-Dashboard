@@ -44,6 +44,10 @@ export function FilterChips({ filters }: Props) {
     const lbl = state.entryType === 'bridge' ? 'Bridge' : 'SH-#';
     chips.push({ key: 'entryType', label: `SH / Bridge: ${lbl}` });
   }
+  if (state.agency) {
+    const lbl = state.agency === 'none' ? 'Not set' : state.agency;
+    chips.push({ key: 'agency', label: `Agency: ${lbl}` });
+  }
   if (state.q) chips.push({ key: 'q', label: `Search: "${state.q}"` });
 
   if (chips.length === 0) return null;

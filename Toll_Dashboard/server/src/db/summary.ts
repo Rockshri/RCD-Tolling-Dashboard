@@ -68,6 +68,12 @@ export async function getCharts(filters: Filters) {
 // treated as Not Feasible. All three counts (tollPlazas, bsrdc, brpnnl) share
 // the same "Not Feasible = Civil Work tone" rule so they can't disagree.
 // `plazas` still counts every row for the table-total invariant.
+//
+// CR (2026-12-14): BSRDC/BRPNNL now read the explicit `agency` column
+// (added in migration 0015). The old derivation (sh_name ilike 'SH-%' /
+// = 'bridge') assumed every SH is BSRDC and every bridge is BRPNNL —
+// that assumption was wrong in practice. Rows whose agency is still NULL
+// (legacy data) contribute to neither card until manually updated.
 function kpiSelect() {
   const notFeasibleCivil = sql`${statusOptions.tone} is distinct from 'not_feasible'`;
   return db
@@ -75,8 +81,8 @@ function kpiSelect() {
       plazas: count(),
       tollPlazas: sql<number>`(count(*) filter (where ${notFeasibleCivil}))::int`,
       notFeasible: sql<number>`(count(*) filter (where ${statusOptions.tone} = 'not_feasible'))::int`,
-      bsrdc: sql<number>`(count(*) filter (where ${tollPlazas.shName} ilike 'SH-%' and ${notFeasibleCivil}))::int`,
-      brpnnl: sql<number>`(count(*) filter (where lower(trim(${tollPlazas.shName})) = 'bridge' and ${notFeasibleCivil}))::int`,
+      bsrdc: sql<number>`(count(*) filter (where ${tollPlazas.agency} = 'BSRDC' and ${notFeasibleCivil}))::int`,
+      brpnnl: sql<number>`(count(*) filter (where ${tollPlazas.agency} = 'BRPNNL' and ${notFeasibleCivil}))::int`,
     })
     .from(tollPlazas)
     .leftJoin(statusOptions, eq(tollPlazas.civilStatusId, statusOptions.id));

@@ -67,6 +67,7 @@ function buildPdf(doc: PDFKit.PDFDocument, p: NonNullable<Awaited<ReturnType<typ
   label('Road', p.roadName);
   label('SH', p.shName);
   label('Division', p.divisionName);
+  label('Agency', p.agency);
   label('Village', p.villageName);
   label('Chainage', p.chainageRaw);
   label('Latitude', p.latitude);
@@ -153,6 +154,7 @@ const COLUMN_LABELS: Record<string, string> = {
   latitude: 'Latitude',
   longitude: 'Longitude',
   division: 'Division',
+  agency: 'Agency',
   shName: 'SH/Bridge Name',
   apc: 'APC',
   plazaType: 'Type of Plaza',
@@ -180,6 +182,7 @@ const COLUMN_LABELS: Record<string, string> = {
 // so the file reads like the on-screen register.
 const COLUMN_ORDER: string[] = [
   'plazaCode', 'roadName', 'chainage', 'village', 'latitude', 'longitude', 'division',
+  'agency',
   'shName', 'apc', 'plazaType',
   'roadLen2lane', 'roadLen4lane', 'roadLenTotal',
   'structLen2lane', 'structLen4lane', 'structLenTotal',
@@ -197,7 +200,7 @@ const DEFAULT_COLS = new Set([
 
 const COLUMN_WIDTHS: Record<string, number> = {
   plazaCode: 16, roadName: 32, chainage: 12, village: 20,
-  latitude: 14, longitude: 14, division: 22,
+  latitude: 14, longitude: 14, division: 22, agency: 10,
   shName: 20, apc: 10, plazaType: 20,
   roadLen2lane: 16, roadLen4lane: 16, roadLenTotal: 16,
   structLen2lane: 16, structLen4lane: 16, structLenTotal: 18,
@@ -227,6 +230,7 @@ type ExportRow = {
   latitude: string | null;
   longitude: string | null;
   divisionName: string | null;
+  agency: string | null;
   roadLen2laneKm: string | null;
   roadLen4laneKm: string | null;
   structLen2laneKm: string | null;
@@ -264,6 +268,7 @@ function cellValue(
     case 'latitude':         return r.latitude ?? '';
     case 'longitude':        return r.longitude ?? '';
     case 'division':         return r.divisionName ?? '';
+    case 'agency':           return r.agency ?? '';
     case 'shName':           return r.shName ?? '';
     case 'apc':              return r.apc ?? '';
     case 'plazaType':        return r.plazaTypeRaw ?? '';
@@ -322,6 +327,7 @@ downloadRouter.get('/export/plazas.xlsx', requireAuth, async (req, res, next) =>
         latitude: tollPlazas.latitude,
         longitude: tollPlazas.longitude,
         divisionName: divisions.name,
+        agency: tollPlazas.agency,
         roadLen2laneKm: tollPlazas.roadLen2laneKm,
         roadLen4laneKm: tollPlazas.roadLen4laneKm,
         structLen2laneKm: tollPlazas.structLen2laneKm,

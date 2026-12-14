@@ -201,6 +201,20 @@ export function FilterBar({ filters }: Props) {
             ]}
           />
         )}
+        {visible('agency') && (
+          <Select
+            label="Agency"
+            value={state.agency}
+            onChange={(v) => set('agency', v)}
+            // CR (2026-12-14): BSRDC / BRPNNL from AGENCY_OPTIONS on the
+            // server. The "none" sentinel surfaces legacy rows that haven't
+            // had an agency set yet so they can be found and filled in.
+            options={[
+              ...filters.agencyOptions.map((a) => ({ value: a, label: a })),
+              { value: 'none', label: 'Not set' },
+            ]}
+          />
+        )}
         <div className="col-span-1 md:col-span-2 lg:col-span-4 flex gap-3 items-end">
           <div className="flex-1">
             <label className="block text-[11px] font-semibold uppercase tracking-wide text-grey mb-1">

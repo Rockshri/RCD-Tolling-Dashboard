@@ -6,6 +6,7 @@ import { Header } from '../components/Header';
 import { ImageLightbox } from '../components/ImageLightbox';
 import { dashboardReturnUrl } from '../lib/dashboardReturn';
 import {
+  AGENCY_OPTIONS,
   CONTRACTOR_NAME_MAX, FOREST_ISSUE_OPTIONS, FOREST_ISSUE_TEXT_MAX, RFP_FLOATED,
   normaliseIndianMobile,
 } from '../lib/labels';
@@ -39,6 +40,7 @@ type FormState = {
   forestIssueText: string;
   contractorName: string;
   contractorContact: string;
+  agency: '' | 'BSRDC' | 'BRPNNL';
 };
 
 const empty: FormState = {
@@ -49,6 +51,7 @@ const empty: FormState = {
   civilStatusId: '', layoutStatusId: '', siStatusId: '', notificationStatusId: '', operatorStatusId: '',
   remark: '',
   forestIssue: '', forestIssueText: '', contractorName: '', contractorContact: '',
+  agency: '',
 };
 
 export function PlazaForm({ mode }: Props) {
@@ -105,6 +108,7 @@ export function PlazaForm({ mode }: Props) {
           forestIssueText: p.forestIssueText ?? '',
           contractorName: p.contractorName ?? '',
           contractorContact: p.contractorContact ?? '',
+          agency: p.agency ?? '',
         });
       });
     }
@@ -138,6 +142,7 @@ export function PlazaForm({ mode }: Props) {
     if (!state.roadName.trim()) e.roadName = 'Required';
     if (!state.shName.trim()) e.shName = 'Required';
     if (!state.divisionId) e.divisionId = 'Required';
+    if (!state.agency) e.agency = 'Required';
     for (const k of ['roadLen2laneKm', 'roadLen4laneKm', 'structLen2laneKm', 'structLen4laneKm'] as const) {
       const v = state[k];
       if (v !== '' && Number(v) < 0) e[k] = 'Must be ≥ 0';
@@ -211,6 +216,7 @@ export function PlazaForm({ mode }: Props) {
       contractorContact: siIsRfpFloated && state.contractorContact.trim()
         ? normaliseIndianMobile(state.contractorContact)
         : null,
+      agency: state.agency,
     };
     try {
       if (mode === 'new') {
@@ -227,19 +233,26 @@ export function PlazaForm({ mode }: Props) {
     }
   }
 
-  async function uploadFile(kind: 'pdf' | 'geo_image', file: File) {
+  async function uploadFiles(kind: 'pdf' | 'geo_image', incoming: File[]) {
     if (!plazaId) {
       alert('Save the plaza first before uploading files.');
       return;
     }
-    const fd = new FormData();
-    fd.append('kind', kind);
-    fd.append('file', file);
-    const res = await fetch(`/api/plazas/${plazaId}/files`, { method: 'POST', body: fd });
-    if (!res.ok) {
-      alert((await res.text()) || 'Upload failed');
-      return;
+    // CR-UI (2026-12-11): sequential uploads so the per-file OCR pass on the
+    // server doesn't queue up in parallel (tesseract is single-threaded per
+    // worker). Any individual failure surfaces its own alert; successful
+    // files already saved on the server stay saved.
+    const failures: string[] = [];
+    for (const file of incoming) {
+      const fd = new FormData();
+      fd.append('kind', kind);
+      fd.append('file', file);
+      const res = await fetch(`/api/plazas/${plazaId}/files`, { method: 'POST', body: fd });
+      if (!res.ok) {
+        failures.push(`${file.name}: ${(await res.text()) || 'Upload failed'}`);
+      }
     }
+    if (failures.length) alert(failures.join('\n'));
     const refreshed = await api<PlazaDetail>(`/plazas/${plazaId}`);
     setFiles(refreshed.files);
     setFileHistory(refreshed.fileHistory ?? []);
@@ -359,6 +372,15 @@ export function PlazaForm({ mode }: Props) {
             <select className={inputCls + errorCls(errors.divisionId)} value={state.divisionId} onChange={set('divisionId')}>
               <option value="">Select…</option>
               {filters.divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </Field>
+          {/* CR (2026-12-14): explicit Agency selector (BSRDC / BRPNNL).
+              Required on every save; legacy rows in the DB may still be
+              NULL and must pick a value before their next edit lands. */}
+          <Field label="Agency" required error={errors.agency}>
+            <select className={inputCls + errorCls(errors.agency)} value={state.agency} onChange={set('agency')}>
+              <option value="">Select…</option>
+              {AGENCY_OPTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
             </select>
           </Field>
           <Field label="Village Name"><input className={inputCls} value={state.villageName} onChange={set('villageName')} /></Field>
@@ -490,8 +512,19 @@ export function PlazaForm({ mode }: Props) {
           )}
           {plazaId && (
             <>
-              <FileUploader label="PDF document" accept="application/pdf" onFile={(f) => uploadFile('pdf', f)} icon="📄" />
-              <FileUploader label="Geolocation image" accept="image/jpeg,image/png" onFile={(f) => uploadFile('geo_image', f)} icon="📍" />
+              <FileUploader
+                label="PDF document"
+                accept="application/pdf"
+                onFiles={(fs) => uploadFiles('pdf', fs)}
+                icon="📄"
+              />
+              <FileUploader
+                label="Geolocation image"
+                accept="image/jpeg,image/png"
+                onFiles={(fs) => uploadFiles('geo_image', fs)}
+                icon="📍"
+                multiple
+              />
 
               {/* CR-UI (2026-12-10): geo_image gallery — thumbnail grid with
                   sort controls. PDFs continue to show as a simple list below. */}
@@ -756,12 +789,16 @@ function formatShortDate(s: string | null): string {
 }
 
 function FileUploader({
-  label, accept, onFile, icon,
+  label, accept, onFiles, icon, multiple,
 }: {
   label: string;
   accept: string;
-  onFile: (f: File) => void;
+  // CR-UI (2026-12-11): always receives an array so multi-select works the
+  // same as single-select for the parent. Single uploads deliver a one-item
+  // array.
+  onFiles: (files: File[]) => void;
   icon: string;
+  multiple?: boolean;
 }) {
   return (
     <Field label={label}>
@@ -772,16 +809,24 @@ function FileUploader({
           {icon}
         </span>
         <span className="text-sm text-grey">
-          <span className="font-semibold text-ink">Click to upload</span> or drag a file
+          <span className="font-semibold text-ink">Click to upload</span>
+          {' '}or drag {multiple ? 'files' : 'a file'}
           <br />
           <span className="text-[11px]">{accept.replaceAll(',', ', ')}</span>
+          {multiple && (
+            <>
+              <br />
+              <span className="text-[11px] text-accent">Select multiple to upload in one go</span>
+            </>
+          )}
         </span>
         <input
           type="file"
           accept={accept}
+          multiple={multiple}
           onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onFile(f);
+            const files = Array.from(e.target.files ?? []);
+            if (files.length) onFiles(files);
             e.target.value = '';
           }}
           className="sr-only"

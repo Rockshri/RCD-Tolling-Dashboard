@@ -136,6 +136,7 @@ export function PlazaDetailModal({ plazaId, filters, onClose }: Props) {
                 <KV k="SH/Bridge Name" v={data.shName} />
                 <KV k="Division" v={data.divisionName} />
                 <KV k="Circle" v={data.circleName} />
+                <KV k="Agency" v={data.agency} />
                 <KV k="Village" v={data.villageName} />
                 <KV k="Chainage" v={data.chainageRaw} mono />
                 <KV k="Latitude" v={data.latitude} mono />

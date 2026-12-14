@@ -11,7 +11,7 @@ export type FilterGroup = 'Area' | 'Status' | 'Other';
 export type FilterCatalogueKey =
   | 'zone' | 'circle' | 'division'
   | 'civil' | 'layout' | 'si' | 'notification' | 'operator'
-  | 'locationFinalized' | 'entryType';
+  | 'locationFinalized' | 'entryType' | 'agency';
 
 export type FilterDef = {
   key: FilterCatalogueKey;
@@ -35,6 +35,9 @@ export const FILTER_CATALOGUE: FilterDef[] = [
   // Other
   { key: 'locationFinalized', label: 'Location Finalized', group: 'Other', default: true },
   { key: 'entryType',         label: 'SH / Bridge',        group: 'Other', default: true },
+  // CR (2026-12-14): Agency filter (BSRDC / BRPNNL) ticked by default so
+  // users land on the new control without having to go through Customize.
+  { key: 'agency',            label: 'Agency',             group: 'Other', default: true },
 ];
 
 export const FILTER_CATALOGUE_KEYS = new Set<FilterCatalogueKey>(

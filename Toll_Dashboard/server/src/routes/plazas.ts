@@ -7,6 +7,7 @@ import { buildWhere } from '../db/filters.js';
 import { parseFilters } from '../lib/parseFilters.js';
 import { requireRole } from '../lib/middleware.js';
 import {
+  AGENCY_OPTIONS,
   CONTRACTOR_NAME_MAX, CONTRACTOR_NAME_MIN, FOREST_ISSUE_OPTIONS, FOREST_ISSUE_TEXT_MAX,
   LOCATION_FINALIZED_OPTIONS, normaliseIndianMobile,
 } from '../lib/labels.js';
@@ -87,14 +88,19 @@ plazasRouter.get('/plazas', async (req, res, next) => {
         forestIssueText: tollPlazas.forestIssueText,
         contractorName: tollPlazas.contractorName,
         contractorContact: tollPlazas.contractorContact,
+        agency: tollPlazas.agency,
         // CR-UI (2026-12-05): geo_image count per plaza drives the new "Photo"
         // column (View photo link, count badge when > 1). Correlated subquery —
         // adds one extra integer per row, keeps the main list query fast.
+        // CR-UI (2026-12-11): count ACTIVE files only. Superseded rows are
+        // history, not current attachments, so they must not light up the
+        // "View photo" link when nothing is actually viewable.
         geoImageCount: sql<number>`(
           select count(*)::int
             from plaza_files
            where plaza_files.plaza_id = ${tollPlazas.id}
              and plaza_files.kind = 'geo_image'
+             and plaza_files.superseded_at is null
         )`,
       })
       .from(tollPlazas)
@@ -220,6 +226,9 @@ const plazaInput = z.object({
     .nullish(),
   contractorName: z.string().trim().min(CONTRACTOR_NAME_MIN).max(CONTRACTOR_NAME_MAX).nullish(),
   contractorContact: z.string().trim().max(20).nullish(),
+  // CR (2026-12-14): Agency is required on every insert/update. Legacy rows
+  // may still be NULL in the DB but new writes must pick one of the two.
+  agency: z.enum(AGENCY_OPTIONS),
 });
 
 async function isRfpFloatedStatus(statusId: number | null | undefined): Promise<boolean> {
@@ -320,6 +329,7 @@ plazasRouter.post('/plazas', requireRole('editor', 'admin'), async (req, res, ne
         forestIssueText: cr04.forestIssueText,
         contractorName: cr04.contractorName,
         contractorContact: cr04.contractorContact,
+        agency: data.agency,
       })
       .returning();
     res.status(201).json(row);
@@ -372,6 +382,7 @@ plazasRouter.put('/plazas/:id', requireRole('editor', 'admin'), async (req, res,
       forestIssueText: cr04.forestIssueText,
       contractorName: cr04.contractorName,
       contractorContact: cr04.contractorContact,
+      agency: data.agency,
     };
 
     const diffRows: Array<typeof auditLog.$inferInsert> = [];

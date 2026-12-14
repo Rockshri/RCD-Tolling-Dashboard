@@ -24,6 +24,7 @@ export type ColumnGroup = 'Location' | 'Road and Plaza' | 'Status';
 
 export type ColumnKey =
   | 'plazaCode' | 'roadName' | 'chainage' | 'village' | 'latitude' | 'longitude' | 'division'
+  | 'agency'
   | 'shName' | 'apc' | 'plazaType'
   | 'roadLen2lane' | 'roadLen4lane' | 'roadLenTotal'
   | 'structLen2lane' | 'structLen4lane' | 'structLenTotal'
@@ -51,6 +52,9 @@ export const COLUMN_CATALOGUE: ColumnDef[] = [
   { key: 'latitude',    label: 'Latitude',        group: 'Location',       default: false, mono: true, nowrap: true, minWidthPx: 90 },
   { key: 'longitude',   label: 'Longitude',       group: 'Location',       default: false, mono: true, nowrap: true, minWidthPx: 90 },
   { key: 'division',    label: 'Division',        group: 'Location',       default: false,                 minWidthPx: 120 },
+  // CR (2026-12-14): explicit agency column. Unticked by default so the
+  // 16-column default register stays identical for existing users.
+  { key: 'agency',      label: 'Agency',          group: 'Location',       default: false, nowrap: true,   minWidthPx: 90 },
   // Road and Plaza
   { key: 'shName',       label: 'SH/Bridge Name',                           group: 'Road and Plaza', default: true,                   minWidthPx: 110 },
   { key: 'apc',          label: 'APC',                                      group: 'Road and Plaza', default: true,  mono: true, nowrap: true, minWidthPx: 70 },
@@ -125,6 +129,8 @@ export function renderCell(
       return r.longitude ?? <Grey>Not available</Grey>;
     case 'division':
       return r.divisionName ?? <Grey>Not available</Grey>;
+    case 'agency':
+      return r.agency ?? <Grey>Not set</Grey>;
     case 'shName':
       return r.shName ?? <Grey>Not available</Grey>;
     case 'apc':

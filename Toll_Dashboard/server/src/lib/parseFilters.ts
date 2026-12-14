@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LOCATION_FINALIZED_OPTIONS } from './labels.js';
+import { AGENCY_OPTIONS, LOCATION_FINALIZED_OPTIONS } from './labels.js';
 import type { Filters, StatusFilter } from '../db/filters.js';
 
 const statusParam = z
@@ -10,6 +10,10 @@ const KNOWN_LIST_PARAMS = new Set(['sort', 'dir', 'page', 'pageSize']);
 
 const locationFinalizedParam = z
   .union([z.literal('none'), z.enum(LOCATION_FINALIZED_OPTIONS)])
+  .optional();
+
+const agencyParam = z
+  .union([z.literal('none'), z.enum(AGENCY_OPTIONS)])
   .optional();
 
 export const filtersSchema = z
@@ -24,6 +28,7 @@ export const filtersSchema = z
     operator: statusParam,
     locationFinalized: locationFinalizedParam,
     entryType: z.enum(['road', 'bridge']).optional(),
+    agency: agencyParam,
     q: z.string().min(1).max(200).optional(),
     // Exclude plazas whose civil-work status has the given tone. Used by the
     // dashboard to hide Not Feasible plazas from the main register/charts by
@@ -54,6 +59,7 @@ export function parseFilters(query: unknown): Filters {
   if (parsed.operator !== undefined) f.operator = parsed.operator as StatusFilter;
   if (parsed.locationFinalized !== undefined) f.locationFinalized = parsed.locationFinalized;
   if (parsed.entryType !== undefined) f.entryType = parsed.entryType;
+  if (parsed.agency !== undefined) f.agency = parsed.agency;
   if (parsed.q !== undefined) f.q = parsed.q;
   if (parsed.excludeCivilTone !== undefined) f.excludeCivilTone = parsed.excludeCivilTone;
   return f;

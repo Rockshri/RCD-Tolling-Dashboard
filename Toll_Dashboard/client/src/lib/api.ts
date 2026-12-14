@@ -16,6 +16,9 @@ export type FiltersResponse = {
   };
   plazaTypes: Array<{ type: string; n: number }>;
   locationFinalizedOptions: readonly string[];
+  // CR (2026-12-14): owning-agency vocabulary, surfaced so the Agency filter
+  // and form dropdowns stay in sync with the server's AGENCY_OPTIONS.
+  agencyOptions: readonly string[];
 };
 
 export type CardRow = { statusId: number | null; label: string | null; tone: string | null; n: number };
@@ -74,6 +77,9 @@ export type PlazaRow = {
   forestIssueText: string | null;
   contractorName: string | null;
   contractorContact: string | null;
+  // CR (2026-12-14): owning agency (BSRDC | BRPNNL). May still be null on
+  // legacy rows until they've been edited post-upgrade.
+  agency: 'BSRDC' | 'BRPNNL' | null;
   // CR-UI (2026-12-05): number of geo_image attachments; 0 when nothing uploaded.
   geoImageCount: number;
 };
@@ -124,6 +130,7 @@ export type PlazaDetail = {
   forestIssueText: string | null;
   contractorName: string | null;
   contractorContact: string | null;
+  agency: 'BSRDC' | 'BRPNNL' | null;
   files: PlazaFile[];
   // CR-UI (2026-12-10): previous versions of files that were replaced by a
   // newer upload. Always `supersededAt !== null` and sorted newest-replaced

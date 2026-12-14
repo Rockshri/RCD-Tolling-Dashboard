@@ -3,7 +3,7 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { eq, and, count, isNull, inArray, sql } from 'drizzle-orm';
+import { eq, and, count, isNull } from 'drizzle-orm';
 import { fileTypeFromBuffer } from 'file-type';
 import exifr from 'exifr';
 import { createWorker } from 'tesseract.js';
@@ -237,18 +237,11 @@ filesRouter.post('/plazas/:id/files', requireRole('editor', 'admin'), upload.sin
 
     const safeName = req.file.originalname.replace(/[\x00-\x1f\\/]/g, '_').slice(0, 255);
 
-    // CR-UI (2026-12-10): find the active files of the same kind BEFORE
-    // inserting; they'll be marked superseded by the new row once we have
-    // its id. The old files on disk are deliberately kept.
-    const previouslyActive = await db
-      .select({ id: plazaFiles.id })
-      .from(plazaFiles)
-      .where(and(
-        eq(plazaFiles.plazaId, plazaId),
-        eq(plazaFiles.kind, kind),
-        isNull(plazaFiles.supersededAt),
-      ));
-
+    // CR-UI (2026-12-11): geo_image uploads are ADDITIVE — field workers
+    // commonly upload many distinct photos per plaza, so each upload creates
+    // its own active row. The supersededAt/supersededById columns stay NULL
+    // on insert; they're only populated if a future workflow explicitly
+    // "replaces" one photo with another.
     const [row] = await db
       .insert(plazaFiles)
       .values({
@@ -264,13 +257,6 @@ filesRouter.post('/plazas/:id/files', requireRole('editor', 'admin'), upload.sin
         uploadedBy: req.user?.id ?? null,
       })
       .returning();
-
-    if (row && previouslyActive.length > 0) {
-      await db
-        .update(plazaFiles)
-        .set({ supersededAt: sql`now()`, supersededById: row.id })
-        .where(inArray(plazaFiles.id, previouslyActive.map((r) => r.id)));
-    }
 
     await db.insert(auditLog).values({
       plazaId, field: 'file_upload', oldValue: null, newValue: safeName, changedBy: req.user?.id ?? null,

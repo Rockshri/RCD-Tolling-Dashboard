@@ -151,6 +151,12 @@ export const tollPlazas = pgTable('toll_plazas', {
   contractorName: text('contractor_name'),
   contractorContact: text('contractor_contact'),
 
+  // CR (2026-12-14): explicit owning agency. Was previously derived from the
+  // sh_name string, which didn't match reality in every case. Nullable so
+  // legacy rows stay valid; the API layer requires one of the two values on
+  // every insert/update.
+  agency: text('agency'),
+
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
   updatedBy: integer('updated_by'),
@@ -177,6 +183,11 @@ export const tollPlazas = pgTable('toll_plazas', {
     'contractor_contact_chk',
     sql`${t.contractorContact} IS NULL OR ${t.contractorContact} ~ '^[6-9][0-9]{9}$'`,
   ),
+  check(
+    'toll_plazas_agency_chk',
+    sql`${t.agency} IS NULL OR ${t.agency} IN ('BSRDC', 'BRPNNL')`,
+  ),
+  index('toll_plazas_agency_idx').on(t.agency),
 ]);
 
 export const plazaFiles = pgTable('plaza_files', {

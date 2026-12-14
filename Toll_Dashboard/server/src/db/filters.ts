@@ -16,6 +16,9 @@ export type Filters = {
   operator?: StatusFilter;
   locationFinalized?: string | 'none';
   entryType?: 'road' | 'bridge';
+  // CR (2026-12-14): explicit agency filter. 'none' matches rows whose
+  // agency is NULL (legacy rows that haven't been updated yet).
+  agency?: 'BSRDC' | 'BRPNNL' | 'none';
   q?: string;
   // Exclude plazas whose civil status option tone matches this value.
   excludeCivilTone?: 'done' | 'progress' | 'pending' | 'not_feasible' | 'neutral';
@@ -53,6 +56,11 @@ export function buildWhere(f: Filters): SQL | undefined {
         ? isNull(tollPlazas.locationFinalized)
         : eq(tollPlazas.locationFinalized, f.locationFinalized),
     f.entryType !== undefined ? eq(tollPlazas.entryKind, f.entryType) : undefined,
+    f.agency === undefined
+      ? undefined
+      : f.agency === 'none'
+        ? isNull(tollPlazas.agency)
+        : eq(tollPlazas.agency, f.agency),
     q
       ? or(
           ilike(tollPlazas.roadName, `%${escapeLike(q)}%`),

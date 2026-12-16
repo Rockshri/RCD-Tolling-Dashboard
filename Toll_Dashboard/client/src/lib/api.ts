@@ -167,6 +167,29 @@ export function onUnauthorised(fn: Listener) {
   unauthorisedListeners.add(fn);
   return () => unauthorisedListeners.delete(fn);
 }
+// Exposed so RTK Query's baseQuery (store/api.ts) and anything else that
+// receives a 401 outside this wrapper can fire the same listeners. Keeps
+// one registry for every auth-expired code path in the client.
+export function notifyUnauthorised(): void {
+  unauthorisedListeners.forEach((f) => f());
+}
+
+// Normalise any error (Error | FetchBaseQueryError | random) to a human
+// string, preferring the server's `{ error }` body when present. Used by
+// every page that catches a mutation `.unwrap()` rejection — the shape of
+// the rejection depends on which path produced it, so one helper hides it.
+export function errorMessage(err: unknown, fallback: string): string {
+  if (
+    typeof err === 'object' &&
+    err &&
+    'data' in err &&
+    typeof (err as { data?: { error?: unknown } }).data?.error === 'string'
+  ) {
+    return (err as { data: { error: string } }).data.error;
+  }
+  if (err instanceof Error) return err.message;
+  return fallback;
+}
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
@@ -174,8 +197,30 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
   });
+  return handleResponse<T>(res);
+}
+
+// Same contract as `api` but for multipart/FormData bodies. Crucially we do
+// NOT set a Content-Type header — the browser must set the multipart boundary
+// itself. Still routes 401s through the shared `onUnauthorised` broadcaster
+// so a stale session at upload time sends the user back to login.
+export async function apiMultipart<T>(
+  path: string,
+  body: FormData,
+  init?: Omit<RequestInit, 'body' | 'headers'>,
+): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    ...init,
+    body,
+  });
+  return handleResponse<T>(res);
+}
+
+async function handleResponse<T>(res: Response): Promise<T> {
   if (res.status === 401) {
-    unauthorisedListeners.forEach((f) => f());
+    notifyUnauthorised();
     throw new ApiError(401, 'Not authenticated');
   }
   if (!res.ok) {

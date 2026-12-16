@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { api, ApiError } from '../lib/api';
+import { errorMessage } from '../lib/api';
+import { useResetPasswordMutation } from '../store/api';
 
 export function ResetPassword() {
   const [params] = useSearchParams();
@@ -8,21 +9,19 @@ export function ResetPassword() {
   const token = params.get('token') ?? '';
   const [newPassword, setNewPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resetPassword, { isLoading: busy }] = useResetPasswordMutation();
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (newPassword !== confirm) { setError('Passwords do not match.'); return; }
-    setBusy(true); setError(null);
+    setError(null);
     try {
-      await api('/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, newPassword }) });
+      await resetPassword({ token, newPassword }).unwrap();
       setDone(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Reset failed');
-    } finally {
-      setBusy(false);
+      setError(errorMessage(err, 'Reset failed'));
     }
   }
 

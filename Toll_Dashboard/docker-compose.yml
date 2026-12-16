@@ -1,0 +1,88 @@
+name: rcd-toll-monitor
+
+# Production compose for a single Linux host. Two API instances, one Nginx
+# fronting them, a one-off `migrate` service (profile: tools), and a named
+# volume for uploaded files. Postgres lives OUTSIDE this file — set its
+# address in .env.production and .env.migrator. Two Redis servers, BullMQ
+# worker, and Sentry are intentionally absent for now (deferred per user
+# instruction 2026-12-09).
+
+# YAML anchor for the two identical API services. Everything they share
+# lives here; only INSTANCE_ID differs per copy.
+x-api: &api
+  build:
+    context: .
+    dockerfile: docker/api.Dockerfile
+  image: rcd-toll-api:local
+  env_file: .env.production
+  networks: [internal]
+  volumes:
+    - storage:/srv/storage
+  restart: unless-stopped
+  # Compose-level healthcheck. Matches the one baked into the image so either
+  # layer can gate `depends_on: service_healthy` below.
+  healthcheck:
+    test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+    interval: 15s
+    timeout: 3s
+    retries: 3
+    start_period: 20s
+
+services:
+  # Nginx + built SPA + Phase-1 config, baked into one image. Binds :80
+  # directly on the host. Phase 2 (CR §4) swaps the config for the hardened
+  # version with TLS, security headers, and per-route rate limits.
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    image: rcd-toll-web:local
+    ports:
+      - "80:80"
+    networks: [edge, internal]
+    depends_on:
+      api1:
+        condition: service_healthy
+      api2:
+        condition: service_healthy
+    restart: unless-stopped
+
+  api1:
+    <<: *api
+    container_name: rcd-api1
+    environment:
+      INSTANCE_ID: api1
+
+  api2:
+    <<: *api
+    container_name: rcd-api2
+    environment:
+      INSTANCE_ID: api2
+
+  # One-off service. Run with:
+  #   docker compose --profile tools run --rm migrate
+  # This is the ONLY service that holds the migrator DB role credentials.
+  # Keeping it a profile means `docker compose up` ignores it.
+  migrate:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    image: rcd-toll-api:local
+    profiles: ["tools"]
+    env_file: .env.migrator
+    networks: [internal]
+    command: ["node", "dist/scripts/migrate.js"]
+
+networks:
+  # edge is published to the host (port 80). Only Nginx is on it.
+  edge: {}
+  # internal is the api <-> web mesh. NOT marked `internal: true` because the
+  # API needs outbound access to reach an external Postgres (managed service
+  # or sibling host). Rely on OS-level firewall rules for network isolation.
+  internal: {}
+
+volumes:
+  # Shared upload/export storage for both API instances. On a single host
+  # this is adequate. Across hosts, swap for object storage (CR §3.1
+  # "shared storage constraint").
+  storage: {}

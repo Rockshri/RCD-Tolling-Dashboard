@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { api, type FiltersResponse, type PlazaDetail, type PlazaFile } from '../lib/api';
+import type { FiltersResponse, PlazaFile } from '../lib/api';
+import { useGetPlazaQuery } from '../store/api';
 import { StatusPill } from './StatusPill';
 import { ImageLightbox } from './ImageLightbox';
 import {
@@ -24,8 +25,11 @@ function findOpt(field: keyof FiltersResponse['statusOptions'], id: number | nul
 export function PlazaDetailModal({ plazaId, filters, onClose }: Props) {
   const nav = useNavigate();
   const dlgRef = useRef<HTMLDialogElement | null>(null);
-  const [data, setData] = useState<PlazaDetail | null>(null);
-  const [loading, setLoading] = useState(false);
+  // RTK Query — skip until a plaza is actually selected. `data` is cached
+  // per id so reopening the same row is instant.
+  const plazaQ = useGetPlazaQuery(plazaId ?? 0, { skip: plazaId == null });
+  const data = plazaId == null ? null : (plazaQ.data ?? null);
+  const loading = plazaQ.isFetching;
   const [lightbox, setLightbox] = useState<PlazaFile | null>(null);
   // CR-UI (2026-12-10): photo sort — same pattern as PlazaForm. Capture date
   // first (null → bottom), fall back to upload date on demand.
@@ -68,12 +72,6 @@ export function PlazaDetailModal({ plazaId, filters, onClose }: Props) {
       document.body.style.overflow = '';
     }
     return () => { document.body.style.overflow = ''; };
-  }, [plazaId]);
-
-  useEffect(() => {
-    if (plazaId == null) { setData(null); return; }
-    setLoading(true);
-    api<PlazaDetail>(`/plazas/${plazaId}`).then(setData).finally(() => setLoading(false));
   }, [plazaId]);
 
   // Esc + backdrop close via dialog's native 'close' + explicit backdrop click.

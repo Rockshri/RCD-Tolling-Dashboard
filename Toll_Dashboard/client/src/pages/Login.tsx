@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import { Eye, EyeOff, Lock, User } from 'lucide-react';
 import { useAuth } from '../lib/auth';
-import { ApiError } from '../lib/api';
+import { errorMessage } from '../lib/api';
 
 // Glassmorphism login — a single vibrant backdrop with floating blurred colour
 // orbs; the brand panel and the sign-in card are both frosted-glass surfaces
@@ -33,7 +33,7 @@ export function Login() {
       await login(username, password);
       nav(location.state?.from ?? '/', { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Login failed');
+      setError(errorMessage(err, 'Login failed'));
     } finally {
       setBusy(false);
     }

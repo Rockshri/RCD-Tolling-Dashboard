@@ -5,7 +5,7 @@ import { db } from '../db/client.js';
 import { auditLog, circles, divisions, plazaFiles, statusOptions, tollPlazas } from '../db/schema.js';
 import { buildWhere } from '../db/filters.js';
 import { parseFilters } from '../lib/parseFilters.js';
-import { requireRole } from '../lib/middleware.js';
+import { requireAuth, requireRole } from '../lib/middleware.js';
 import {
   AGENCY_OPTIONS,
   CONTRACTOR_NAME_MAX, CONTRACTOR_NAME_MIN, FOREST_ISSUE_OPTIONS, FOREST_ISSUE_TEXT_MAX,
@@ -34,9 +34,9 @@ const listQuery = z.object({
   // this dataset (92 rows today) to grow well beyond one page without needing
   // pagination UI.
   pageSize: z.coerce.number().int().min(1).max(1000).optional(),
-});
+}).strict();
 
-plazasRouter.get('/plazas', async (req, res, next) => {
+plazasRouter.get('/plazas', requireAuth, async (req, res, next) => {
   try {
     const filters = parseFilters(req.query);
     const { sort, dir, page = 1, pageSize = 50 } = listQuery.parse({
@@ -126,7 +126,7 @@ plazasRouter.get('/plazas', async (req, res, next) => {
   }
 });
 
-plazasRouter.get('/plazas/:id', async (req, res, next) => {
+plazasRouter.get('/plazas/:id', requireAuth, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
@@ -229,7 +229,7 @@ const plazaInput = z.object({
   // CR (2026-12-14): Agency is required on every insert/update. Legacy rows
   // may still be NULL in the DB but new writes must pick one of the two.
   agency: z.enum(AGENCY_OPTIONS),
-});
+}).strict();
 
 async function isRfpFloatedStatus(statusId: number | null | undefined): Promise<boolean> {
   if (statusId == null) return false;

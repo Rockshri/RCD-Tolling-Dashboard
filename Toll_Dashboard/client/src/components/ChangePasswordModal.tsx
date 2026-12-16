@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, ApiError } from '../lib/api';
+import { errorMessage } from '../lib/api';
+import { useChangePasswordMutation } from '../store/api';
 
 export function ChangePasswordModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const dlgRef = useRef<HTMLDialogElement | null>(null);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [changePassword, { isLoading: busy }] = useChangePasswordMutation();
 
   useEffect(() => {
     const dlg = dlgRef.current;
@@ -31,17 +32,12 @@ export function ChangePasswordModal({ open, onClose }: { open: boolean; onClose:
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (next !== confirm) { setError('New password and confirmation do not match.'); return; }
-    setBusy(true); setError(null);
+    setError(null);
     try {
-      await api('/auth/change-password', {
-        method: 'POST',
-        body: JSON.stringify({ currentPassword: current, newPassword: next }),
-      });
+      await changePassword({ currentPassword: current, newPassword: next }).unwrap();
       setSuccess(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Change failed');
-    } finally {
-      setBusy(false);
+      setError(errorMessage(err, 'Change failed'));
     }
   }
 

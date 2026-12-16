@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
-import { api, type FiltersResponse, type PlazaDetail, type PlazaFile } from '../lib/api';
+import { ApiError, apiMultipart, errorMessage, type PlazaFile } from '../lib/api';
+import {
+  useGetFiltersQuery,
+  useGetPlazaQuery,
+  useCreatePlazaMutation,
+  useUpdatePlazaMutation,
+  useDeletePlazaFileMutation,
+} from '../store/api';
 import { Header } from '../components/Header';
 import { ImageLightbox } from '../components/ImageLightbox';
 import { dashboardReturnUrl } from '../lib/dashboardReturn';
@@ -57,13 +64,18 @@ const empty: FormState = {
 export function PlazaForm({ mode }: Props) {
   const { id } = useParams();
   const nav = useNavigate();
-  const [filters, setFilters] = useState<FiltersResponse | null>(null);
   const [state, setState] = useState<FormState>(empty);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [plazaId, setPlazaId] = useState<number | null>(null);
-  const [files, setFiles] = useState<PlazaFile[]>([]);
-  const [fileHistory, setFileHistory] = useState<PlazaFile[]>([]);
+  // Create flow sets this once a POST /plazas succeeds, so the form can
+  // switch to "edit" layout (enabling the attachments section) before the
+  // navigation side-effect lands.
+  const [createdId, setCreatedId] = useState<number | null>(null);
+  const plazaIdFromRoute = useMemo(
+    () => (mode === 'edit' && id ? Number(id) : null),
+    [mode, id],
+  );
+  const plazaId = plazaIdFromRoute ?? createdId;
   const [lightbox, setLightbox] = useState<PlazaFile | null>(null);
   // CR-UI (2026-12-10): photo sort — capture date first (newest), fall back
   // to upload date. Entries with no capture date sort to the bottom.
@@ -71,48 +83,61 @@ export function PlazaForm({ mode }: Props) {
   const [photoSortDir, setPhotoSortDir] = useState<'desc' | 'asc'>('desc');
   const reduced = useReducedMotion();
 
-  useEffect(() => {
-    api<FiltersResponse>('/filters').then(setFilters);
-  }, []);
+  // ── Server data via RTK Query ─────────────────────────────────────────
+  const filtersQ = useGetFiltersQuery();
+  const filters = filtersQ.data ?? null;
+  const plazaQ = useGetPlazaQuery(plazaId ?? 0, { skip: plazaId == null });
+  const [createPlaza] = useCreatePlazaMutation();
+  const [updatePlaza] = useUpdatePlazaMutation();
+  const [deletePlazaFileMutation] = useDeletePlazaFileMutation();
 
+  // Files + fileHistory now live in the RTK Query cache. The mutations and
+  // the multipart upload trigger refetches that keep this fresh.
+  const files: PlazaFile[] = plazaQ.data?.files ?? [];
+  const fileHistory: PlazaFile[] = plazaQ.data?.fileHistory ?? [];
+
+  // When the plaza loads (or is refetched after a write), copy its fields
+  // into the form state. Guarded by `plazaQ.data?.id` so the effect does not
+  // re-populate mid-edit after an unrelated refetch — only when the id changes
+  // does the form reset to the server view.
+  const loadedPlazaId = plazaQ.data?.id ?? null;
   useEffect(() => {
-    if (mode === 'edit' && id) {
-      api<PlazaDetail>(`/plazas/${id}`).then((p) => {
-        setPlazaId(p.id);
-        setFiles(p.files);
-        setFileHistory(p.fileHistory ?? []);
-        setState({
-          plazaCode: p.plazaCode ?? '',
-          plazaName: p.plazaName ?? '',
-          roadName: p.roadName ?? '',
-          shName: p.shName ?? '',
-          divisionId: p.divisionId != null ? String(p.divisionId) : '',
-          villageName: p.villageName ?? '',
-          chainageRaw: p.chainageRaw ?? '',
-          latitude: p.latitude ?? '',
-          longitude: p.longitude ?? '',
-          roadLen2laneKm: p.roadLen2laneKm ?? '',
-          roadLen4laneKm: p.roadLen4laneKm ?? '',
-          structLen2laneKm: p.structLen2laneKm ?? '',
-          structLen4laneKm: p.structLen4laneKm ?? '',
-          apc: p.apc ?? '',
-          plazaTypeRaw: p.plazaTypeRaw ?? '',
-          locationFinalized: p.locationFinalized ?? '',
-          civilStatusId: p.civilStatusId != null ? String(p.civilStatusId) : '',
-          layoutStatusId: p.layoutStatusId != null ? String(p.layoutStatusId) : '',
-          siStatusId: p.siStatusId != null ? String(p.siStatusId) : '',
-          notificationStatusId: p.notificationStatusId != null ? String(p.notificationStatusId) : '',
-          operatorStatusId: p.operatorStatusId != null ? String(p.operatorStatusId) : '',
-          remark: p.remark ?? '',
-          forestIssue: p.forestIssue ?? '',
-          forestIssueText: p.forestIssueText ?? '',
-          contractorName: p.contractorName ?? '',
-          contractorContact: p.contractorContact ?? '',
-          agency: p.agency ?? '',
-        });
-      });
-    }
-  }, [mode, id]);
+    const p = plazaQ.data;
+    if (!p) return;
+    setState({
+      plazaCode: p.plazaCode ?? '',
+      plazaName: p.plazaName ?? '',
+      roadName: p.roadName ?? '',
+      shName: p.shName ?? '',
+      divisionId: p.divisionId != null ? String(p.divisionId) : '',
+      villageName: p.villageName ?? '',
+      chainageRaw: p.chainageRaw ?? '',
+      latitude: p.latitude ?? '',
+      longitude: p.longitude ?? '',
+      roadLen2laneKm: p.roadLen2laneKm ?? '',
+      roadLen4laneKm: p.roadLen4laneKm ?? '',
+      structLen2laneKm: p.structLen2laneKm ?? '',
+      structLen4laneKm: p.structLen4laneKm ?? '',
+      apc: p.apc ?? '',
+      plazaTypeRaw: p.plazaTypeRaw ?? '',
+      locationFinalized: p.locationFinalized ?? '',
+      civilStatusId: p.civilStatusId != null ? String(p.civilStatusId) : '',
+      layoutStatusId: p.layoutStatusId != null ? String(p.layoutStatusId) : '',
+      siStatusId: p.siStatusId != null ? String(p.siStatusId) : '',
+      notificationStatusId: p.notificationStatusId != null ? String(p.notificationStatusId) : '',
+      operatorStatusId: p.operatorStatusId != null ? String(p.operatorStatusId) : '',
+      remark: p.remark ?? '',
+      forestIssue: p.forestIssue ?? '',
+      forestIssueText: p.forestIssueText ?? '',
+      contractorName: p.contractorName ?? '',
+      contractorContact: p.contractorContact ?? '',
+      agency: p.agency ?? '',
+    });
+    // Intentionally only `loadedPlazaId` — refetches on the same row keep
+    // in-progress form edits intact (the attachments list still refreshes
+    // because `files` reads directly from `plazaQ.data`).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadedPlazaId]);
 
   const totals = useMemo(() => {
     const n = (s: string) => (s === '' ? 0 : Number(s) || 0);
@@ -220,14 +245,14 @@ export function PlazaForm({ mode }: Props) {
     };
     try {
       if (mode === 'new') {
-        const row = await api<{ id: number }>('/plazas', { method: 'POST', body: JSON.stringify(body) });
-        setPlazaId(row.id);
+        const row = await createPlaza(body).unwrap();
+        setCreatedId(row.id);
         nav(`/plazas/${row.id}/edit`, { replace: true });
       } else if (plazaId) {
-        await api(`/plazas/${plazaId}`, { method: 'PUT', body: JSON.stringify(body) });
+        await updatePlaza({ id: plazaId, body }).unwrap();
       }
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Save failed');
+      alert(errorMessage(err, 'Save failed'));
     } finally {
       setSaving(false);
     }
@@ -247,22 +272,28 @@ export function PlazaForm({ mode }: Props) {
       const fd = new FormData();
       fd.append('kind', kind);
       fd.append('file', file);
-      const res = await fetch(`/api/plazas/${plazaId}/files`, { method: 'POST', body: fd });
-      if (!res.ok) {
-        failures.push(`${file.name}: ${(await res.text()) || 'Upload failed'}`);
+      try {
+        await apiMultipart(`/plazas/${plazaId}/files`, fd);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) throw err;
+        failures.push(`${file.name}: ${err instanceof Error ? err.message : 'Upload failed'}`);
       }
     }
     if (failures.length) alert(failures.join('\n'));
-    const refreshed = await api<PlazaDetail>(`/plazas/${plazaId}`);
-    setFiles(refreshed.files);
-    setFileHistory(refreshed.fileHistory ?? []);
+    // Multipart upload bypasses RTK Query — refetch the plaza so the
+    // files + fileHistory reflected on the Attachments panel are fresh.
+    plazaQ.refetch();
   }
 
   async function deleteFile(fileId: number) {
     if (!plazaId) return;
-    const res = await fetch(`/api/plazas/${plazaId}/files/${fileId}`, { method: 'DELETE' });
-    if (!res.ok) return;
-    setFiles(files.filter((f) => f.id !== fileId));
+    try {
+      await deletePlazaFileMutation({ plazaId, fileId }).unwrap();
+      // No manual file-list surgery — the mutation invalidates Plaza:id
+      // and the useGetPlazaQuery hook refetches automatically.
+    } catch {
+      /* 401 already handled by the shared base-query interceptor */
+    }
   }
 
   // CR-UI (2026-12-10): memoised photo list for the attachments grid.

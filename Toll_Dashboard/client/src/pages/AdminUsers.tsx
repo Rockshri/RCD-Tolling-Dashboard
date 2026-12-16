@@ -2,35 +2,28 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Header } from '../components/Header';
-import { api, ApiError } from '../lib/api';
+import {
+  useGetAdminUsersQuery,
+  useCreateUserMutation,
+  usePatchUserMutation,
+  useResetUserPasswordMutation,
+  type AdminUser,
+} from '../store/api';
+import { errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { dashboardReturnUrl } from '../lib/dashboardReturn';
-
-type AdminUser = {
-  id: number;
-  username: string;
-  email: string | null;
-  role: 'viewer' | 'editor' | 'admin';
-  disabled: boolean;
-  mustChangePassword: boolean;
-  createdAt: string;
-  lastLoginAt: string | null;
-};
 
 export function AdminUsers() {
   const nav = useNavigate();
   const { me } = useAuth();
-  const [rows, setRows] = useState<AdminUser[] | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [resetTarget, setResetTarget] = useState<AdminUser | null>(null);
   const [search, setSearch] = useState('');
   const reduced = useReducedMotion();
 
-  async function refresh() {
-    const data = await api<{ users: AdminUser[] }>('/admin/users');
-    setRows(data.users);
-  }
-  useEffect(() => { refresh(); }, []);
+  const usersQ = useGetAdminUsersQuery(undefined, { skip: me?.role !== 'admin' });
+  const rows: AdminUser[] | null = usersQ.data?.users ?? null;
+  const [patchUser] = usePatchUserMutation();
 
   const stats = useMemo(() => {
     if (!rows) return null;
@@ -196,9 +189,8 @@ export function AdminUsers() {
                           <RoleSelect
                             value={u.role}
                             disabled={u.id === me.id}
-                            onChange={async (newRole) => {
-                              await api(`/admin/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ role: newRole }) });
-                              await refresh();
+                            onChange={(newRole) => {
+                              patchUser({ id: u.id, body: { role: newRole } });
                             }}
                           />
                         </Td>
@@ -229,9 +221,8 @@ export function AdminUsers() {
                             </button>
                             {u.id !== me.id && (
                               <button
-                                onClick={async () => {
-                                  await api(`/admin/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ disabled: !u.disabled }) });
-                                  await refresh();
+                                onClick={() => {
+                                  patchUser({ id: u.id, body: { disabled: !u.disabled } });
                                 }}
                                 className={u.disabled ? 'text-good hover:underline' : 'text-bad hover:underline'}
                               >
@@ -267,9 +258,8 @@ export function AdminUsers() {
                     <RoleSelect
                       value={u.role}
                       disabled={u.id === me.id}
-                      onChange={async (newRole) => {
-                        await api(`/admin/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ role: newRole }) });
-                        await refresh();
+                      onChange={(newRole) => {
+                        patchUser({ id: u.id, body: { role: newRole } });
                       }}
                     />
                     <span className="text-grey text-xs">
@@ -280,9 +270,8 @@ export function AdminUsers() {
                     <button onClick={() => setResetTarget(u)} className="text-accent hover:underline">Reset password</button>
                     {u.id !== me.id && (
                       <button
-                        onClick={async () => {
-                          await api(`/admin/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ disabled: !u.disabled }) });
-                          await refresh();
+                        onClick={() => {
+                          patchUser({ id: u.id, body: { disabled: !u.disabled } });
                         }}
                         className={u.disabled ? 'text-good hover:underline' : 'text-bad hover:underline'}
                       >
@@ -300,12 +289,14 @@ export function AdminUsers() {
       <CreateUserDialog
         open={showCreate}
         onClose={() => setShowCreate(false)}
-        onCreated={() => { setShowCreate(false); refresh(); }}
+        // RTK Query's invalidatesTags on createUser refetches Users: LIST,
+        // so no manual refresh() is needed here anymore.
+        onCreated={() => setShowCreate(false)}
       />
       <AdminResetDialog
         target={resetTarget}
         onClose={() => setResetTarget(null)}
-        onDone={() => { setResetTarget(null); refresh(); }}
+        onDone={() => setResetTarget(null)}
       />
     </div>
   );
@@ -415,8 +406,8 @@ function CreateUserDialog({ open, onClose, onCreated }: {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<AdminUser['role']>('viewer');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [createUser, { isLoading: busy }] = useCreateUserMutation();
 
   useEffect(() => {
     if (open) { setUsername(''); setEmail(''); setPassword(''); setRole('viewer'); setError(null); }
@@ -426,18 +417,12 @@ function CreateUserDialog({ open, onClose, onCreated }: {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setError(null);
     try {
-      await api('/admin/users', {
-        method: 'POST',
-        body: JSON.stringify({ username, email: email || undefined, password, role }),
-      });
+      await createUser({ username, email: email || undefined, password, role }).unwrap();
       onCreated();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Create failed');
-    } finally {
-      setBusy(false);
+      setError(errorMessage(err, 'Create failed'));
     }
   }
 
@@ -481,8 +466,8 @@ function AdminResetDialog({ target, onClose, onDone }: {
   onDone: () => void;
 }) {
   const [newPassword, setNewPassword] = useState('');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resetPassword, { isLoading: busy }] = useResetUserPasswordMutation();
 
   useEffect(() => {
     if (target) { setNewPassword(''); setError(null); }
@@ -493,18 +478,12 @@ function AdminResetDialog({ target, onClose, onDone }: {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!target) return;
-    setBusy(true);
     setError(null);
     try {
-      await api(`/admin/users/${target.id}/reset-password`, {
-        method: 'POST',
-        body: JSON.stringify({ newPassword }),
-      });
+      await resetPassword({ id: target.id, newPassword }).unwrap();
       onDone();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Reset failed');
-    } finally {
-      setBusy(false);
+      setError(errorMessage(err, 'Reset failed'));
     }
   }
 

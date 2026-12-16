@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { apiMultipart } from '../lib/api';
 
 type Issue = { sheetRow: number; field: string; raw: string; reason: string };
 type UploadResult = { imported: number; skipped: number; issues: Issue[]; sheet: string };
@@ -38,17 +39,7 @@ export function BulkUploadModal({ open, onClose, onImported }: Props) {
     try {
       const fd = new FormData();
       fd.append('file', file);
-      const res = await fetch('/api/plazas/bulk-upload', {
-        method: 'POST',
-        body: fd,
-        credentials: 'include',
-      });
-      if (!res.ok) {
-        let msg = res.statusText;
-        try { msg = (await res.json()).error ?? msg; } catch { /* ignore */ }
-        throw new Error(msg);
-      }
-      const data = (await res.json()) as UploadResult;
+      const data = await apiMultipart<UploadResult>('/plazas/bulk-upload', fd);
       setResult(data);
       if (data.imported > 0) onImported();
     } catch (err) {

@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'motion/react';
+import { Provider } from 'react-redux';
 import { Dashboard } from './pages/Dashboard';
 import { PlazaForm } from './pages/PlazaForm';
 import { Login } from './pages/Login';
@@ -10,6 +11,7 @@ import { ResetPassword } from './pages/ResetPassword';
 import { AdminUsers } from './pages/AdminUsers';
 import { AuthProvider, useAuth } from './lib/auth';
 import { PageTransition } from './components/PageTransition';
+import { store } from './store';
 import './index.css';
 
 function Protected({ children }: { children: React.ReactNode }) {
@@ -49,8 +51,10 @@ function App() {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
+    <Provider store={store}>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </Provider>
   </React.StrictMode>,
 );

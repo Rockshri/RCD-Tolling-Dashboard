@@ -6,10 +6,11 @@ import { divisions, tollPlazas } from '../db/schema.js';
 import { buildWhere } from '../db/filters.js';
 import { getCharts, getSummary } from '../db/summary.js';
 import { parseFilters } from '../lib/parseFilters.js';
+import { requireAuth } from '../lib/middleware.js';
 
 export const summaryRouter = Router();
 
-summaryRouter.get('/summary', async (req, res, next) => {
+summaryRouter.get('/summary', requireAuth, async (req, res, next) => {
   try {
     const filters = parseFilters(req.query);
     const summary = await getSummary(filters);
@@ -19,7 +20,7 @@ summaryRouter.get('/summary', async (req, res, next) => {
   }
 });
 
-summaryRouter.get('/charts', async (req, res, next) => {
+summaryRouter.get('/charts', requireAuth, async (req, res, next) => {
   try {
     const filters = parseFilters(req.query);
     const charts = await getCharts(filters);
@@ -32,7 +33,7 @@ summaryRouter.get('/charts', async (req, res, next) => {
 // List plazas matching the current dashboard filters AND a specific plaza type.
 // `type` is the raw plaza_type_raw value; empty string / 'none' matches NULL/''.
 const typeQuery = z.object({ type: z.string().max(500) }).strict();
-summaryRouter.get('/plazas-by-type', async (req, res, next) => {
+summaryRouter.get('/plazas-by-type', requireAuth, async (req, res, next) => {
   try {
     const typeParam = typeQuery.parse({ type: typeof req.query.type === 'string' ? req.query.type : '' }).type;
     const filterQuery: Record<string, unknown> = { ...req.query };

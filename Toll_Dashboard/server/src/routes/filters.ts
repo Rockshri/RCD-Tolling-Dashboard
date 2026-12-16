@@ -3,10 +3,11 @@ import { asc, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { circles, divisions, statusOptions, zones } from '../db/schema.js';
 import { AGENCY_OPTIONS, LOCATION_FINALIZED_OPTIONS } from '../lib/labels.js';
+import { requireAuth } from '../lib/middleware.js';
 
 export const filtersRouter = Router();
 
-filtersRouter.get('/filters', async (_req, res) => {
+filtersRouter.get('/filters', requireAuth, async (_req, res) => {
   const [z, c, d, s, t] = await Promise.all([
     db.select().from(zones).orderBy(asc(zones.id)),
     db.select().from(circles).orderBy(asc(circles.name)),

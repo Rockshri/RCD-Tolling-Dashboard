@@ -286,7 +286,13 @@ filesRouter.get('/plazas/:id/files/:fileId', requireAuth, async (req, res, next)
     // The lightbox's "Download" button adds ?download=1 to opt back into
     // attachment behaviour.
     const disposition = req.query.download === '1' ? 'attachment' : 'inline';
-    res.setHeader('Content-Disposition', `${disposition}; filename="${encodeURIComponent(row.originalName)}"`);
+    // RFC 5987: ASCII fallback (filename=) + UTF-8 variant (filename*=) so
+    // non-Latin original names (Hindi, Marathi, emoji) survive the download.
+    const asciiName = row.originalName.replace(/[^\x20-\x7E]+/g, '_');
+    res.setHeader(
+      'Content-Disposition',
+      `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(row.originalName)}`,
+    );
     await db.insert(auditLog).values({
       plazaId, field: 'file_download', oldValue: null, newValue: String(fileId), changedBy: req.user?.id ?? null,
     });

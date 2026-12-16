@@ -1,9 +1,10 @@
-// Dev-mode mail sender. Logs the message body (including the plain reset link)
-// to the server console. Replace sendResetEmail's implementation with a real
-// nodemailer + SMTP transport when SMTP_* env vars are configured.
+// Dev-mode mail sender. In development (NODE_ENV!=='production' and no SMTP
+// transport configured) it logs the full reset URL to stdout so a local
+// developer can copy it into the browser. In production it only logs that a
+// reset was sent — the live token must never land in the log collector.
 //
-// Keeping the dev stub here (not nodemailer) avoids an extra dependency during
-// development. The function signature matches what a real SMTP sender would use.
+// Replace sendResetEmail's implementation with a real nodemailer + SMTP
+// transport when SMTP_* env vars are configured.
 
 import { logger } from './log.js';
 
@@ -15,14 +16,31 @@ export type ResetMail = {
 };
 
 export async function sendResetEmail(msg: ResetMail): Promise<void> {
-  if (process.env.SMTP_HOST) {
-    // Hook point for a future real sender. Still log a warning so a misconfigured
-    // production doesn't silently swallow resets.
+  const isProduction = process.env.NODE_ENV === 'production';
+  const smtpConfigured = Boolean(process.env.SMTP_HOST);
+
+  if (smtpConfigured) {
+    // Hook point for a future real sender. Log that we attempted a send, but
+    // NEVER the URL or token itself — email delivery goes through SMTP, not
+    // this process's log stream.
     logger.warn(
-      { to: msg.to },
+      { to: msg.to, hasSmtp: true },
       '[mailer] SMTP_HOST is set but the stub does not send real email yet. Configure a real transport.',
     );
+    return;
   }
+
+  if (isProduction) {
+    // No SMTP + production = we cannot deliver the email. Log a loud warning
+    // so operations notice, but still don't log the token.
+    logger.error(
+      { to: msg.to, username: msg.username },
+      '[mailer] Password reset requested but no SMTP transport is configured in production. The user cannot receive the reset link.',
+    );
+    return;
+  }
+
+  // Development only: print the reset URL to the console for local testing.
   logger.info(
     {
       to: msg.to,

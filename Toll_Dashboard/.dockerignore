@@ -1,0 +1,49 @@
+# Keep the build context small and deterministic. Anything ignored here will
+# not be sent to the Docker daemon — faster builds and no accidental secrets
+# in a layer.
+
+# Node install artefacts — rebuilt inside the image.
+**/node_modules
+**/dist
+**/tsconfig.tsbuildinfo
+
+# Local env files — never bake these into an image.
+**/.env
+**/.env.local
+**/.env.*.local
+**/.env.production
+**/.env.migrator
+
+# Logs and runtime caches.
+**/logs
+**/*.log
+.pm2/
+ecosystem.config.cjs
+
+# OS / editor noise.
+**/.DS_Store
+**/Thumbs.db
+.idea
+.vscode
+
+# VCS / CI metadata — not needed in the image.
+.git
+.gitignore
+.github
+
+# Docs and large binaries that aren't runtime inputs.
+docs
+*.md
+!/server/package.json
+!/client/package.json
+WhatsApp*.jpeg
+*.xlsx
+*.csv
+rcd-bihar-logo.jpg
+
+# Uploaded user content — never belongs in an image.
+server/storage
+
+# Previous builds / Playwright artefacts.
+client/playwright-report
+client/test-results

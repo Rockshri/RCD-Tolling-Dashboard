@@ -22,7 +22,13 @@ const loginSchema = z.object({
   password: z.string().min(1).max(200),
 }).strict();
 
-const SECURE_COOKIE = process.env.NODE_ENV === 'production';
+// SESSION_COOKIE_SECURE overrides the NODE_ENV default. Set it to 'false' when
+// you deliberately deploy without TLS (e.g. staging over plain HTTP); the
+// browser would otherwise drop the Secure cookie and nobody could log in.
+// Leave it unset in real production so TLS stays mandatory.
+const SECURE_COOKIE = process.env.SESSION_COOKIE_SECURE != null
+  ? process.env.SESSION_COOKIE_SECURE === 'true'
+  : process.env.NODE_ENV === 'production';
 
 function cookieOpts(maxAgeMs: number) {
   return {
@@ -103,6 +109,13 @@ authRouter.post('/auth/change-password', requireAuth, async (req, res, next) => 
     if (!ok) { res.status(400).json({ error: 'Current password incorrect' }); return; }
     const newHash = await hashPassword(newPassword);
     await db.update(users).set({ passwordHash: newHash, mustChangePassword: false }).where(eq(users.id, u.id));
+    // Session rotation: invalidate every session for this user (including the
+    // current one), then mint a fresh one and overwrite the cookie. The user
+    // stays logged in, but any other browser that holds the old cookie is
+    // signed out. Matches the admin-reset and reset-password paths.
+    await db.delete(sessions).where(eq(sessions.userId, u.id));
+    const sid = await createSession(u.id, req.ip ?? null, req.get('user-agent') ?? null);
+    res.cookie(SESSION_COOKIE, sid, cookieOpts(12 * 60 * 60 * 1000));
     await db.insert(auditLog).values({
       plazaId: null, field: 'self_change_password', oldValue: null, newValue: u.username, changedBy: u.id,
     });
@@ -147,8 +160,11 @@ authRouter.post('/auth/forgot-password', forgotLimit, async (req, res, next) => 
         plazaId: null, field: 'forgot_password_request', oldValue: null, newValue: u.username, changedBy: u.id,
       });
     } else {
-      // Log but don't tell the caller. Helps detect probing in audit_log.
-      logger.info({ email }, '[auth] forgot-password: no match (silent)');
+      // Log but don't tell the caller. Hash the email so the log stream
+      // doesn't leak real addresses while probing is still detectable
+      // (same hash on repeat).
+      const emailHash = crypto.createHash('sha256').update(email.toLowerCase()).digest('hex').slice(0, 16);
+      logger.info({ emailHash }, '[auth] forgot-password: no match (silent)');
     }
     res.status(204).end();
   } catch (e) {

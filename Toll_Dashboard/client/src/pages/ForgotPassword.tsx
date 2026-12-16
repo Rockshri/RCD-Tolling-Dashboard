@@ -1,23 +1,22 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, ApiError } from '../lib/api';
+import { errorMessage } from '../lib/api';
+import { useForgotPasswordMutation } from '../store/api';
 
 export function ForgotPassword() {
   const [email, setEmail] = useState('');
-  const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [forgotPassword, { isLoading: busy }] = useForgotPasswordMutation();
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true); setError(null);
+    setError(null);
     try {
-      await api('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) });
+      await forgotPassword({ email }).unwrap();
       setSent(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Request failed');
-    } finally {
-      setBusy(false);
+      setError(errorMessage(err, 'Request failed'));
     }
   }
 

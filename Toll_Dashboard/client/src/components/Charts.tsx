@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { api, type SummaryResponse } from '../lib/api';
+import type { SummaryResponse } from '../lib/api';
 import { useFilters, type FilterKey } from '../lib/useFilters';
 import { NOT_ASSIGNED, STATUS_FIELD_LABELS } from '../lib/labels';
+import {
+  useGetChartsQuery,
+  useGetPlazasByTypeQuery,
+  type FilterParams,
+} from '../store/api';
 
 // CR-UI Phase A: gentle entrance for each chart card (opacity + small y
 // offset). Keeps the spec §4 "smooth chart entrance animations" promise
@@ -47,17 +52,20 @@ const ZONE_HEX: Record<string, string> = {
 
 type Props = {
   cards: SummaryResponse['cards'];
-  queryString: string;
+  // Shared filter params. Dashboard builds this once (including the
+  // excludeCivilTone=not_feasible flag) and the Charts component threads it
+  // through to both the /charts and /plazas-by-type queries.
+  apiParams: FilterParams;
   onOpenPlaza: (id: number) => void;
 };
 
-export function Charts({ cards, queryString, onOpenPlaza }: Props) {
-  const [data, setData] = useState<ChartsData | null>(null);
+export function Charts({ cards, apiParams, onOpenPlaza }: Props) {
   const [selectedType, setSelectedType] = useState<{ label: string; raw: string } | null>(null);
 
-  useEffect(() => {
-    api<ChartsData>(`/charts${queryString}`).then(setData).catch(() => setData(null));
-  }, [queryString]);
+  // RTK Query — kept untyped at the call site so the generic ChartsData
+  // type from this file still satisfies the chart renderers below.
+  const chartsQ = useGetChartsQuery(apiParams);
+  const data: ChartsData | null = chartsQ.data ?? null;
 
   return (
     <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 mb-6" aria-label="Charts">
@@ -95,7 +103,7 @@ export function Charts({ cards, queryString, onOpenPlaza }: Props) {
       </motion.div>
       <PlazasOfTypeModal
         selected={selectedType}
-        queryString={queryString}
+        apiParams={apiParams}
         onClose={() => setSelectedType(null)}
         onOpenPlaza={(id) => { setSelectedType(null); onOpenPlaza(id); }}
       />
@@ -319,16 +327,24 @@ function TypeMix({ rows, onPick }: { rows: ChartsData['typeMix']; onPick: (label
 }
 
 function PlazasOfTypeModal({
-  selected, queryString, onClose, onOpenPlaza,
+  selected, apiParams, onClose, onOpenPlaza,
 }: {
   selected: { label: string; raw: string } | null;
-  queryString: string;
+  apiParams: FilterParams;
   onClose: () => void;
   onOpenPlaza: (id: number) => void;
 }) {
   const dlgRef = useRef<HTMLDialogElement | null>(null);
-  const [data, setData] = useState<TypePlazas | null>(null);
-  const [loading, setLoading] = useState(false);
+
+  // RTK Query: skip until a type slice is actually selected. The response
+  // is cached per (filters, type) tuple so reopening the same slice is
+  // free.
+  const typeQ = useGetPlazasByTypeQuery(
+    selected ? { ...apiParams, type: selected.raw } : ({ type: '' } as FilterParams & { type: string }),
+    { skip: !selected },
+  );
+  const data = selected ? (typeQ.data ?? null) : null;
+  const loading = typeQ.isFetching;
 
   useEffect(() => {
     const dlg = dlgRef.current;
@@ -342,14 +358,6 @@ function PlazasOfTypeModal({
     }
     return () => { document.body.style.overflow = ''; };
   }, [selected]);
-
-  useEffect(() => {
-    if (!selected) { setData(null); return; }
-    const sep = queryString ? `${queryString}&` : '?';
-    const url = `/plazas-by-type${sep}type=${encodeURIComponent(selected.raw)}`;
-    setLoading(true);
-    api<TypePlazas>(url).then(setData).finally(() => setLoading(false));
-  }, [selected, queryString]);
 
   function onBackdropClick(e: React.MouseEvent<HTMLDialogElement>) {
     if (e.target === dlgRef.current) onClose();

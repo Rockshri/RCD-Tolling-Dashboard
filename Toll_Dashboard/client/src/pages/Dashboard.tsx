@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Download } from 'lucide-react';
 import { Header } from '../components/Header';
@@ -15,38 +15,27 @@ import { NotFeasibleToggle } from '../components/NotFeasibleToggle';
 import { GeoPhotoViewerModal } from '../components/GeoPhotoViewerModal';
 import { COLUMN_CATALOGUE } from '../components/columnCatalogue';
 import { useColumnPrefs } from '../lib/useColumnPrefs';
-import { api, type FiltersResponse, type PlazasResponse, type SummaryResponse } from '../lib/api';
+import type { PlazasResponse } from '../lib/api';
 import { useFilters } from '../lib/useFilters';
 import { rememberDashboardSearch } from '../lib/dashboardReturn';
-
-// Append an `excludeCivilTone=not_feasible` param to the current query string.
-// Used so the main register, charts and status cards never include NF plazas.
-function withExcludeNF(qs: string): string {
-  const sep = qs ? '&' : '?';
-  return `${qs}${sep}excludeCivilTone=not_feasible`;
-}
-
-// Append `civil=<id>` to the current query string, used when fetching the
-// dedicated Not Feasible table.
-function withOnlyNF(qs: string, nfId: number): string {
-  const sep = qs ? '&' : '?';
-  return `${qs}${sep}civil=${nfId}`;
-}
+import {
+  api,
+  useGetFiltersQuery,
+  useGetPlazasQuery,
+  useGetSummaryQuery,
+} from '../store/api';
+import { useAppDispatch } from '../store';
 
 export function Dashboard() {
-  const { queryString, clearAll } = useFilters();
-  const [filters] = useFiltersData();
-  const [summary, setSummary] = useState<SummaryResponse | null>(null);
-  const [list, setList] = useState<PlazasResponse | null>(null);
-  const [nfList, setNfList] = useState<PlazasResponse | null>(null);
+  const { queryString, state, clearAll } = useFilters();
   const [selected, setSelected] = useState<number | null>(null);
   const [photoFor, setPhotoFor] = useState<number | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
   const [showNF, setShowNF] = useState(false);
   const columnPrefs = useColumnPrefs();
   const reduced = useReducedMotion();
+  const dispatch = useAppDispatch();
+
   const sectionMotion = reduced
     ? {}
     : {
@@ -59,41 +48,62 @@ export function Dashboard() {
   // Persist dashboard filter URL so returning from Add/Edit restores the same view.
   useEffect(() => { rememberDashboardSearch(queryString); }, [queryString]);
 
+  // Base params that every /summary, /plazas and /charts call shares. The
+  // NF-excluding flag is always on for the main register and the charts —
+  // the dedicated "Show Not Feasible" table below opts out by overriding
+  // the `civil` filter with the NF status id.
+  const excludedParams = useMemo(
+    () => ({ ...state, excludeCivilTone: 'not_feasible' as const }),
+    [state],
+  );
+
+  // `excludedQS` is still needed for the Export Excel <a href>. The RTK
+  // Query hooks don't need it — they consume the params object directly.
+  const excludedQS = useMemo(() => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(excludedParams)) {
+      if (v !== undefined && v !== '' && v !== null) p.set(k, String(v));
+    }
+    const s = p.toString();
+    return s ? `?${s}` : '';
+  }, [excludedParams]);
+
+  // ── Server data via RTK Query ─────────────────────────────────────────
+  const filtersQ = useGetFiltersQuery();
+  const summaryQ = useGetSummaryQuery(excludedParams);
+  const plazasQ = useGetPlazasQuery({ ...excludedParams, pageSize: 500 });
+
+  const filters = filtersQ.data;
+  const summary = summaryQ.data;
+  const list = plazasQ.data ?? null;
+  const refreshing = summaryQ.isFetching || plazasQ.isFetching;
+
+  // Resolve the Not Feasible civil status id so the dedicated NF list has
+  // the right filter value.
   const nfId = useMemo(() => {
     const opt = filters?.statusOptions.civil.find((o) => o.tone === 'not_feasible');
     return opt ? opt.id : null;
   }, [filters]);
 
-  const excludedQS = useMemo(() => withExcludeNF(queryString), [queryString]);
+  const nfParams = useMemo(
+    () => ({
+      ...state,
+      civil: nfId != null ? String(nfId) : undefined,
+      pageSize: 500,
+    }),
+    [state, nfId],
+  );
+  const nfListQ = useGetPlazasQuery(nfParams, {
+    skip: !showNF || nfId == null,
+  });
+  const nfList: PlazasResponse | null = nfListQ.data ?? null;
 
-  const ignoreRef = useRef(0);
-  useEffect(() => {
-    const seq = ++ignoreRef.current;
-    setRefreshing(true);
-    Promise.all([
-      api<SummaryResponse>(`/summary${excludedQS}`),
-      api<PlazasResponse>(`/plazas${excludedQS}&pageSize=500`),
-    ]).then(([s, p]) => {
-      if (seq !== ignoreRef.current) return;
-      setSummary(s);
-      setList(p);
-    }).finally(() => {
-      if (seq === ignoreRef.current) setRefreshing(false);
-    });
-  }, [excludedQS, reloadKey]);
-
-  // Dedicated Not Feasible fetch — only triggered when the toggle is on and we
-  // have the NF status id resolved. Uses the active filter string too so the
-  // zone/circle/division filters still apply to the NF view.
-  useEffect(() => {
-    if (!showNF || nfId == null) {
-      setNfList(null);
-      return;
-    }
-    const qs = withOnlyNF(queryString, nfId);
-    const sep = qs.includes('?') ? '&' : '?';
-    api<PlazasResponse>(`/plazas${qs}${sep}pageSize=500`).then(setNfList).catch(() => setNfList(null));
-  }, [showNF, nfId, queryString, reloadKey]);
+  // After a successful bulk upload, invalidate every tag whose data could
+  // have changed — RTK Query refetches each hook that `providesTags` them.
+  // Replaces the old `reloadKey` counter.
+  const onImported = () => {
+    dispatch(api.util.invalidateTags(['Filters', 'Summary', 'Plazas', 'Charts']));
+  };
 
   if (!filters) {
     return (
@@ -138,7 +148,7 @@ export function Dashboard() {
           {summary ? <StatusCards cards={summary.cards} filters={filters} /> : <CardsSkeleton />}
         </motion.div>
         <motion.div {...sectionMotion}>
-          {summary && <Charts cards={summary.cards} queryString={excludedQS} onOpenPlaza={setSelected} />}
+          {summary && <Charts cards={summary.cards} apiParams={excludedParams} onOpenPlaza={setSelected} />}
         </motion.div>
 
         <RegisterHeading
@@ -225,7 +235,7 @@ export function Dashboard() {
       <BulkUploadModal
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
-        onImported={() => setReloadKey((k) => k + 1)}
+        onImported={onImported}
       />
     </div>
   );
@@ -246,7 +256,8 @@ function RegisterHeading({
   // CR-UI (2026-12-10): Export the on-screen register to .xlsx. The server
   // honours the same filters as the live list and renders the ticked columns
   // from Customize Columns in CATALOGUE order.
-  const exportHref = `/api/export/plazas.xlsx${exportQueryString}&cols=${columnPrefs.keys.join(',')}`;
+  const sep = exportQueryString ? '&' : '?';
+  const exportHref = `/api/export/plazas.xlsx${exportQueryString}${sep}cols=${columnPrefs.keys.join(',')}`;
   const hasRows = (list?.total ?? 0) > 0;
   return (
     <div className="flex items-center justify-between gap-3 flex-wrap mt-4 mb-3">
@@ -310,14 +321,6 @@ function Orbs() {
       <div className="orb bottom-[-160px] right-[-80px] w-[460px] h-[460px] bg-brand-burgundy/15" />
     </div>
   );
-}
-
-function useFiltersData() {
-  const [filters, setFilters] = useState<FiltersResponse | null>(null);
-  useEffect(() => {
-    api<FiltersResponse>('/filters').then(setFilters);
-  }, []);
-  return [filters, setFilters] as const;
 }
 
 function KpiSkeleton({ title }: { title?: string }) {

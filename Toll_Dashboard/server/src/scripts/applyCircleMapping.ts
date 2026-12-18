@@ -53,12 +53,14 @@ async function main() {
   let assigned = 0;
   const missing: string[] = [];
   for (const c of CIRCLES) {
+    const [zone] = await db.select().from(zones).where(eq(zones.name, c.zone)).limit(1);
+    if (!zone) throw new Error(`Zone not found in DB: "${c.zone}"`);
     const [circle] = await db.select().from(circles).where(eq(circles.name, c.name)).limit(1);
     if (!circle) throw new Error(`Circle not found after insert: "${c.name}"`);
     for (const divName of c.divisions) {
       const res = await db
         .update(divisions)
-        .set({ circleId: circle.id })
+        .set({ circleId: circle.id, zoneId: zone.id })
         .where(eq(divisions.name, divName))
         .returning({ id: divisions.id });
       if (res.length === 0) missing.push(`${divName} (${c.name})`);

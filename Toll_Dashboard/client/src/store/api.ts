@@ -172,6 +172,19 @@ export const api = createApi({
         { type: 'Plazas', id: 'LIST' },
       ],
     }),
+    deletePlaza: builder.mutation<{ ok: true; deletedId: number }, number>({
+      query: (id) => ({ url: `/plazas/${id}`, method: 'DELETE' }),
+      invalidatesTags: (_r, _e, id) => [
+        { type: 'Plaza', id },
+        { type: 'Plazas', id: 'LIST' },
+        'Summary',
+        'Charts',
+      ],
+    }),
+    deleteAllPlazas: builder.mutation<{ ok: true; deletedCount: number }, void>({
+      query: () => ({ url: '/plazas', method: 'DELETE', params: { confirm: 'yes-delete-all' } }),
+      invalidatesTags: ['Plazas', 'Plaza', 'Summary', 'Charts'],
+    }),
 
     // ── Admin users ────────────────────────────────────────────────────
     getAdminUsers: builder.query<{ users: AdminUser[] }, void>({
@@ -248,6 +261,8 @@ export const {
   useCreatePlazaMutation,
   useUpdatePlazaMutation,
   useDeletePlazaFileMutation,
+  useDeletePlazaMutation,
+  useDeleteAllPlazasMutation,
   useGetAdminUsersQuery,
   useCreateUserMutation,
   usePatchUserMutation,

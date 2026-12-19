@@ -1,8 +1,11 @@
 import { Router } from 'express';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { z } from 'zod';
 import { asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { auditLog, circles, divisions, plazaFiles, statusOptions, tollPlazas } from '../db/schema.js';
+import { STORAGE_DIR } from './files.js';
 import { buildWhere } from '../db/filters.js';
 import { parseFilters } from '../lib/parseFilters.js';
 import { requireAuth, requireRole } from '../lib/middleware.js';
@@ -405,6 +408,38 @@ plazasRouter.put('/plazas/:id', requireRole('editor', 'admin'), async (req, res,
       await db.insert(auditLog).values(diffRows);
     }
     res.json(updated);
+  } catch (e) {
+    next(e);
+  }
+});
+
+plazasRouter.delete('/plazas/:id', requireRole('admin'), async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Invalid id' });
+      return;
+    }
+    const [row] = await db.delete(tollPlazas).where(eq(tollPlazas.id, id)).returning({ id: tollPlazas.id });
+    if (!row) { res.status(404).json({ error: 'Not found' }); return; }
+    await fs.rm(path.join(STORAGE_DIR, String(id)), { recursive: true, force: true });
+    res.json({ ok: true, deletedId: id });
+  } catch (e) {
+    next(e);
+  }
+});
+
+plazasRouter.delete('/plazas', requireRole('admin'), async (req, res, next) => {
+  try {
+    if (req.query.confirm !== 'yes-delete-all') {
+      res.status(400).json({ error: 'Missing confirmation. Append ?confirm=yes-delete-all' });
+      return;
+    }
+    const deleted = await db.delete(tollPlazas).returning({ id: tollPlazas.id });
+    await Promise.all(deleted.map((r) =>
+      fs.rm(path.join(STORAGE_DIR, String(r.id)), { recursive: true, force: true }),
+    ));
+    res.json({ ok: true, deletedCount: deleted.length });
   } catch (e) {
     next(e);
   }

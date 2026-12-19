@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import type { FiltersResponse, PlazaFile } from '../lib/api';
-import { useGetPlazaQuery } from '../store/api';
+import { useDeletePlazaMutation, useGetPlazaQuery } from '../store/api';
+import { useAuth } from '../lib/auth';
 import { StatusPill } from './StatusPill';
 import { ImageLightbox } from './ImageLightbox';
 import {
@@ -24,6 +25,8 @@ function findOpt(field: keyof FiltersResponse['statusOptions'], id: number | nul
 
 export function PlazaDetailModal({ plazaId, filters, onClose }: Props) {
   const nav = useNavigate();
+  const { me } = useAuth();
+  const [deletePlaza, { isLoading: deleting }] = useDeletePlazaMutation();
   const dlgRef = useRef<HTMLDialogElement | null>(null);
   // RTK Query — skip until a plaza is actually selected. `data` is cached
   // per id so reopening the same row is instant.
@@ -307,6 +310,24 @@ export function PlazaDetailModal({ plazaId, filters, onClose }: Props) {
             >
               Download all (ZIP)
             </a>
+            {me?.role === 'admin' && (
+              <button
+                disabled={deleting}
+                onClick={async () => {
+                  const label = data.plazaCode ?? data.roadName ?? `#${data.id}`;
+                  if (!window.confirm(`Delete plaza "${label}"? This removes the row, its audit history references, and all uploaded files. This cannot be undone.`)) return;
+                  try {
+                    await deletePlaza(data.id).unwrap();
+                    onClose();
+                  } catch (e) {
+                    window.alert('Delete failed: ' + ((e as { data?: { error?: string } })?.data?.error ?? 'unknown error'));
+                  }
+                }}
+                className="ml-auto border border-bad text-bad font-semibold px-4 py-2 rounded hover:bg-bad hover:text-white disabled:opacity-50"
+              >
+                {deleting ? 'Deleting…' : 'Delete plaza'}
+              </button>
+            )}
           </div>
         )}
       </div>

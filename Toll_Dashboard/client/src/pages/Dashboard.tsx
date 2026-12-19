@@ -20,11 +20,13 @@ import { useFilters } from '../lib/useFilters';
 import { rememberDashboardSearch } from '../lib/dashboardReturn';
 import {
   api,
+  useDeleteAllPlazasMutation,
   useGetFiltersQuery,
   useGetPlazasQuery,
   useGetSummaryQuery,
 } from '../store/api';
 import { useAppDispatch } from '../store';
+import { useAuth } from '../lib/auth';
 
 export function Dashboard() {
   const { queryString, state, clearAll } = useFilters();
@@ -35,6 +37,8 @@ export function Dashboard() {
   const columnPrefs = useColumnPrefs();
   const reduced = useReducedMotion();
   const dispatch = useAppDispatch();
+  const { me } = useAuth();
+  const [deleteAllPlazas, { isLoading: deletingAll }] = useDeleteAllPlazasMutation();
 
   const sectionMotion = reduced
     ? {}
@@ -158,6 +162,26 @@ export function Dashboard() {
           columnPrefs={columnPrefs}
           exportQueryString={excludedQS}
         />
+        {me?.role === 'admin' && (
+          <div className="flex justify-end -mt-2 mb-2">
+            <button
+              disabled={deletingAll}
+              onClick={async () => {
+                const typed = window.prompt('This permanently deletes ALL toll plazas and their uploaded files. Type DELETE to confirm.');
+                if (typed !== 'DELETE') return;
+                try {
+                  const r = await deleteAllPlazas().unwrap();
+                  window.alert(`Deleted ${r.deletedCount} plaza(s).`);
+                } catch (e) {
+                  window.alert('Delete failed: ' + ((e as { data?: { error?: string } })?.data?.error ?? 'unknown error'));
+                }
+              }}
+              className="text-xs border border-bad text-bad font-semibold px-3 py-1.5 rounded hover:bg-bad hover:text-white disabled:opacity-50"
+            >
+              {deletingAll ? 'Deleting all…' : 'Delete all plazas (admin)'}
+            </button>
+          </div>
+        )}
         {list && (
           <motion.div {...sectionMotion}>
             <PlazaTable

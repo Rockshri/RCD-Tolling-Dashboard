@@ -87,7 +87,7 @@ export function FilterBar({ filters }: Props) {
   });
 
   return (
-    <section className="glass rounded-xl p-4 mb-6" aria-label="Filters">
+    <section className="glass rounded-xl p-4 mb-6 relative z-30" aria-label="Filters">
       <div className={`flex items-center justify-between gap-3 flex-wrap ${collapsed ? '' : 'mb-3'}`}>
         <button
           type="button"

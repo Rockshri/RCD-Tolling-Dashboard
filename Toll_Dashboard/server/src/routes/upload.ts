@@ -7,7 +7,13 @@ import {
   divisionAliases, divisions, importLog, statusOptions, tollPlazas,
 } from '../db/schema.js';
 import { requireAuth, requireRole } from '../lib/middleware.js';
-import { LOCATION_FINALIZED_OPTIONS } from '../lib/labels.js';
+import {
+  AGENCY_OPTIONS,
+  CONTRACTOR_NAME_MAX, CONTRACTOR_NAME_MIN,
+  FOREST_ISSUE_OPTIONS, FOREST_ISSUE_TEXT_MAX,
+  LOCATION_FINALIZED_OPTIONS,
+  normaliseIndianMobile,
+} from '../lib/labels.js';
 
 export const uploadRouter = Router();
 
@@ -49,6 +55,11 @@ const FIELD_SYNONYMS = {
   si:             ['Status of System Integrator', 'System Integrator', 'SI'],
   notification:   ['Status of Toll Notification', 'Toll Notification', 'Notification'],
   operator:       ['Name of Toll Operator', 'Toll Operator', 'Operator'],
+  contractorName: ['Name of System Contractor', 'System Contractor', 'Contractor Name', 'Name of Contractor'],
+  contractorContact: ['Contact Number', 'Contractor Contact', 'Contractor Contact Number', 'Contractor Phone'],
+  forestIssue:    ['Forest Issues', 'Forest Issue'],
+  forestIssueText:['Forest Issue Details', 'Forest Issues Details', 'Forest Details'],
+  agency:         ['Agency'],
   remark:         ['Remark', 'Remarks', 'Comment', 'Comments'],
 } as const;
 
@@ -165,6 +176,30 @@ function locationFinalizedFromCell(raw: string): string | null {
   return match ?? null;
 }
 
+function forestIssueFromCell(raw: string): 'Yes' | 'No' | null {
+  const t = raw.trim();
+  if (!t) return null;
+  const match = FOREST_ISSUE_OPTIONS.find((o) => o.toLowerCase() === t.toLowerCase());
+  return match ?? null;
+}
+
+function agencyFromCell(raw: string): 'BSRDC' | 'BRPNNL' | null {
+  const t = raw.trim();
+  if (!t) return null;
+  const match = AGENCY_OPTIONS.find((o) => o.toLowerCase() === t.toLowerCase());
+  return match ?? null;
+}
+
+async function isRfpFloatedStatusId(statusId: number | null): Promise<boolean> {
+  if (statusId == null) return false;
+  const [row] = await db
+    .select({ field: statusOptions.field, label: statusOptions.label })
+    .from(statusOptions)
+    .where(eq(statusOptions.id, statusId))
+    .limit(1);
+  return row?.field === 'system_integrator' && row?.label === 'RFP Floated';
+}
+
 // ──────────────────────────────────────────────────────────────────────────
 // Template layout (25 columns, A..Y). Location Finalized sits immediately
 // before the Status columns, which shift right by one.
@@ -172,7 +207,7 @@ function locationFinalizedFromCell(raw: string): string | null {
 type TemplateColumn = {
   header: string;
   width: number;
-  statusField?: 'civil' | 'layout' | 'system_integrator' | 'toll_notification' | 'toll_operator' | 'location_finalized';
+  statusField?: 'civil' | 'layout' | 'system_integrator' | 'toll_notification' | 'toll_operator' | 'location_finalized' | 'forest_issue' | 'agency';
 };
 
 const TEMPLATE_COLUMNS: TemplateColumn[] = [
@@ -201,6 +236,11 @@ const TEMPLATE_COLUMNS: TemplateColumn[] = [
   { header: 'Status of System Integrator', width: 22, statusField: 'system_integrator' },
   { header: 'Status of Toll Notification', width: 22, statusField: 'toll_notification' },
   { header: 'Name of Toll Operator', width: 22, statusField: 'toll_operator' },
+  { header: 'Name of System Contractor', width: 24 },
+  { header: 'Contact Number', width: 16 },
+  { header: 'Forest Issues', width: 14, statusField: 'forest_issue' },
+  { header: 'Forest Issue Details', width: 32 },
+  { header: 'Agency', width: 12, statusField: 'agency' },
   { header: 'Remark', width: 40 },
 ];
 
@@ -246,7 +286,10 @@ uploadRouter.get('/plazas/bulk-upload/template', requireAuth, async (_req, res, 
       if (!col.statusField) return;
       const columnIndex = idx + 1; // 1-based
       const allowed =
-        col.statusField === 'location_finalized' ? [...LOCATION_FINALIZED_OPTIONS] : byField[col.statusField] ?? [];
+        col.statusField === 'location_finalized' ? [...LOCATION_FINALIZED_OPTIONS]
+        : col.statusField === 'forest_issue' ? [...FOREST_ISSUE_OPTIONS]
+        : col.statusField === 'agency' ? [...AGENCY_OPTIONS]
+        : byField[col.statusField] ?? [];
       if (allowed.length === 0) return;
       const formula = dropdownFormula(allowed);
       for (let r = DATA_ROW_START; r <= DATA_ROW_END; r++) {
@@ -394,6 +437,52 @@ uploadRouter.post('/plazas/bulk-upload', requireRole('editor', 'admin'), upload.
         logEntries.push({ sourceRow: r, field: 'location_finalized', rawValue: lfRaw, action: 'unknown_status', note: 'Unknown Location Finalized value — stored NULL' });
       }
 
+      const forestRaw = get(row, 'forestIssue');
+      const forestIssue = forestIssueFromCell(forestRaw);
+      if (forestRaw && !forestIssue) {
+        issues.push({ sheetRow: r, field: 'forest_issue', raw: forestRaw, reason: `Unknown value "${forestRaw}". Expected: Yes or No` });
+      }
+      const forestTextRaw = get(row, 'forestIssueText').slice(0, FOREST_ISSUE_TEXT_MAX);
+      let forestIssueText: string | null = null;
+      if (forestIssue === 'Yes') {
+        if (!forestTextRaw.trim()) {
+          issues.push({ sheetRow: r, field: 'forest_issue_text', raw: '', reason: 'Forest Issue Details required when Forest Issues = Yes — row skipped' });
+          continue;
+        }
+        forestIssueText = forestTextRaw.trim();
+      }
+
+      const contractorRaw = get(row, 'contractorName').trim();
+      const contractorContactRaw = get(row, 'contractorContact').trim();
+      const isRfp = await isRfpFloatedStatusId(si.id);
+      let contractorName: string | null = null;
+      let contractorContact: string | null = null;
+      if (isRfp) {
+        if (contractorRaw) {
+          if (contractorRaw.length < CONTRACTOR_NAME_MIN || contractorRaw.length > CONTRACTOR_NAME_MAX) {
+            issues.push({ sheetRow: r, field: 'contractor_name', raw: contractorRaw, reason: `Length must be ${CONTRACTOR_NAME_MIN}-${CONTRACTOR_NAME_MAX} chars` });
+          } else {
+            contractorName = contractorRaw;
+          }
+        }
+        if (contractorContactRaw) {
+          const normalised = normaliseIndianMobile(contractorContactRaw);
+          if (!normalised) {
+            issues.push({ sheetRow: r, field: 'contractor_contact', raw: contractorContactRaw, reason: 'Must be a valid 10-digit Indian mobile starting with 6–9' });
+          } else {
+            contractorContact = normalised;
+          }
+        }
+      } else if (contractorRaw || contractorContactRaw) {
+        logEntries.push({ sourceRow: r, field: 'contractor_*', rawValue: `${contractorRaw}|${contractorContactRaw}`, action: 'dropped', note: 'Contractor fields only stored when SI status = "RFP Floated"' });
+      }
+
+      const agencyRaw = get(row, 'agency');
+      const agency = agencyFromCell(agencyRaw);
+      if (agencyRaw && !agency) {
+        issues.push({ sheetRow: r, field: 'agency', raw: agencyRaw, reason: `Unknown value "${agencyRaw}". Expected one of: ${AGENCY_OPTIONS.join(', ')}` });
+      }
+
       try {
         await db.insert(tollPlazas).values({
           sNo: Number.isFinite(sNo) ? sNo : null,
@@ -422,6 +511,11 @@ uploadRouter.post('/plazas/bulk-upload', requireRole('editor', 'admin'), upload.
           notificationStatusId: notif.id,
           operatorStatusId: operator.id,
           remark: get(row, 'remark') || null,
+          forestIssue,
+          forestIssueText,
+          contractorName,
+          contractorContact,
+          agency,
           updatedBy: req.user?.id ?? null,
         });
         imported++;

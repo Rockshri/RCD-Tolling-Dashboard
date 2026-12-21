@@ -18,6 +18,7 @@ const STATUS_SEED: StatusSeed[] = [
   { field: 'layout', label: 'Not Feasible',       tone: 'not_feasible', sortOrder: 30 },
 
   { field: 'system_integrator', label: 'RFP Floated',  tone: 'progress',     sortOrder: 10 },
+  { field: 'system_integrator', label: 'RFP Alloted',  tone: 'progress',     sortOrder: 15 },
   { field: 'system_integrator', label: 'Not Feasible', tone: 'not_feasible', sortOrder: 20 },
 
   { field: 'toll_notification', label: 'In Process',          tone: 'progress',     sortOrder: 10 },

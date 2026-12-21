@@ -20,6 +20,8 @@ export const WORK_STARTED = 'Work started';
 export const YET_TO_BE_STARTED = 'Yet to be Started';
 export const YET_TO_BE_PROCESSED = 'Yet to be Processed';
 export const RFP_FLOATED = 'RFP Floated';
+export const RFP_ALLOTED = 'RFP Alloted';
+export const SI_WITH_CONTRACTOR: readonly string[] = [RFP_FLOATED, RFP_ALLOTED];
 
 export const LOCATION_FINALIZED_OPTIONS = ['Yes', 'Yet to be Finalized', 'Not-Feasible', 'No'] as const;
 export type LocationFinalized = (typeof LOCATION_FINALIZED_OPTIONS)[number];

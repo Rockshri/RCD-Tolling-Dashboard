@@ -52,7 +52,7 @@ export function Header({
   return (
     <header
       ref={ref}
-      className="sticky top-0 z-20 text-white"
+      className="sticky top-0 z-40 text-white"
       style={{ background: 'var(--header-gradient)' }}
     >
       <span aria-hidden className="absolute inset-x-0 bottom-0 h-px bg-white/25" />

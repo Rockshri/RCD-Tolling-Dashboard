@@ -12,6 +12,7 @@ import {
   CONTRACTOR_NAME_MAX, CONTRACTOR_NAME_MIN,
   FOREST_ISSUE_OPTIONS, FOREST_ISSUE_TEXT_MAX,
   LOCATION_FINALIZED_OPTIONS,
+  SI_WITH_CONTRACTOR,
   normaliseIndianMobile,
 } from '../lib/labels.js';
 
@@ -197,7 +198,9 @@ async function isRfpFloatedStatusId(statusId: number | null): Promise<boolean> {
     .from(statusOptions)
     .where(eq(statusOptions.id, statusId))
     .limit(1);
-  return row?.field === 'system_integrator' && row?.label === 'RFP Floated';
+  return row?.field === 'system_integrator'
+    && row?.label != null
+    && SI_WITH_CONTRACTOR.includes(row.label);
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -454,27 +457,22 @@ uploadRouter.post('/plazas/bulk-upload', requireRole('editor', 'admin'), upload.
 
       const contractorRaw = get(row, 'contractorName').trim();
       const contractorContactRaw = get(row, 'contractorContact').trim();
-      const isRfp = await isRfpFloatedStatusId(si.id);
       let contractorName: string | null = null;
       let contractorContact: string | null = null;
-      if (isRfp) {
-        if (contractorRaw) {
-          if (contractorRaw.length < CONTRACTOR_NAME_MIN || contractorRaw.length > CONTRACTOR_NAME_MAX) {
-            issues.push({ sheetRow: r, field: 'contractor_name', raw: contractorRaw, reason: `Length must be ${CONTRACTOR_NAME_MIN}-${CONTRACTOR_NAME_MAX} chars` });
-          } else {
-            contractorName = contractorRaw;
-          }
+      if (contractorRaw) {
+        if (contractorRaw.length < CONTRACTOR_NAME_MIN || contractorRaw.length > CONTRACTOR_NAME_MAX) {
+          issues.push({ sheetRow: r, field: 'contractor_name', raw: contractorRaw, reason: `Length must be ${CONTRACTOR_NAME_MIN}-${CONTRACTOR_NAME_MAX} chars` });
+        } else {
+          contractorName = contractorRaw;
         }
-        if (contractorContactRaw) {
-          const normalised = normaliseIndianMobile(contractorContactRaw);
-          if (!normalised) {
-            issues.push({ sheetRow: r, field: 'contractor_contact', raw: contractorContactRaw, reason: 'Must be a valid 10-digit Indian mobile starting with 6–9' });
-          } else {
-            contractorContact = normalised;
-          }
+      }
+      if (contractorContactRaw) {
+        const normalised = normaliseIndianMobile(contractorContactRaw);
+        if (!normalised) {
+          issues.push({ sheetRow: r, field: 'contractor_contact', raw: contractorContactRaw, reason: 'Must be a valid 10-digit Indian mobile starting with 6–9' });
+        } else {
+          contractorContact = normalised;
         }
-      } else if (contractorRaw || contractorContactRaw) {
-        logEntries.push({ sourceRow: r, field: 'contractor_*', rawValue: `${contractorRaw}|${contractorContactRaw}`, action: 'dropped', note: 'Contractor fields only stored when SI status = "RFP Floated"' });
       }
 
       const agencyRaw = get(row, 'agency');

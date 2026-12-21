@@ -175,9 +175,7 @@ export function PlazaDetailModal({ plazaId, filters, onClose }: Props) {
                 </ul>
               </section>
 
-              {/* CR-04/CR-05: System Integrator Contractor details visible only when
-                  System Integrator = RFP Floated. */}
-              {si?.label === RFP_FLOATED && (
+              {(data.contractorName || data.contractorContact) && (
                 <Section title="System Integrator Contractor details" index={3}>
                   <KV k="Name" v={data.contractorName ?? NOT_ENTERED} />
                   <KV k="Phone" v={data.contractorContact ?? NOT_ENTERED} mono />

@@ -12,7 +12,7 @@ import { requireAuth } from '../lib/middleware.js';
 import { parseFilters } from '../lib/parseFilters.js';
 import { buildWhere } from '../db/filters.js';
 import {
-  DASH, NOT_ASSIGNED, NOT_ENTERED, NOT_UPDATED, RFP_FLOATED, STATUS_FIELD_LABELS,
+  DASH, NOT_ASSIGNED, NOT_ENTERED, NOT_UPDATED, SI_WITH_CONTRACTOR, STATUS_FIELD_LABELS,
 } from '../lib/labels.js';
 
 export const downloadRouter = Router();
@@ -287,8 +287,7 @@ function cellValue(
     case 'notification':     return r.notificationId != null ? statusLabels.get(r.notificationId) ?? '' : '';
     case 'operator':         return r.operatorId != null ? statusLabels.get(r.operatorId) ?? '' : '';
     case 'contractor': {
-      const siLabel = r.siId != null ? statusLabels.get(r.siId) ?? null : null;
-      if (siLabel !== RFP_FLOATED) return DASH;
+      if (!r.contractorName && !r.contractorContact) return DASH;
       const name = r.contractorName?.trim() || NOT_ENTERED;
       const contact = r.contractorContact?.trim() || NOT_ENTERED;
       return `${name} / ${contact}`;

@@ -12,7 +12,7 @@ import { requireAuth, requireRole } from '../lib/middleware.js';
 import {
   AGENCY_OPTIONS,
   CONTRACTOR_NAME_MAX, CONTRACTOR_NAME_MIN, FOREST_ISSUE_OPTIONS, FOREST_ISSUE_TEXT_MAX,
-  LOCATION_FINALIZED_OPTIONS, normaliseIndianMobile,
+  LOCATION_FINALIZED_OPTIONS, SI_WITH_CONTRACTOR, normaliseIndianMobile,
 } from '../lib/labels.js';
 
 export const plazasRouter = Router();
@@ -241,7 +241,9 @@ async function isRfpFloatedStatus(statusId: number | null | undefined): Promise<
     .from(statusOptions)
     .where(eq(statusOptions.id, statusId))
     .limit(1);
-  return row?.field === 'system_integrator' && row?.label === 'RFP Floated';
+  return row?.field === 'system_integrator'
+    && row?.label != null
+    && SI_WITH_CONTRACTOR.includes(row.label);
 }
 
 type PlazaInput = z.infer<typeof plazaInput>;
@@ -270,19 +272,13 @@ async function normaliseCR04(data: PlazaInput): Promise<NormalisedCR04 | { error
     forestIssueText = null;
   }
 
-  const isRfp = await isRfpFloatedStatus(data.siStatusId ?? null);
-  let contractorName: string | null = null;
+  let contractorName: string | null = data.contractorName?.trim() || null;
   let contractorContact: string | null = null;
-  if (isRfp) {
-    contractorName = data.contractorName?.trim() || null;
-    if (data.contractorContact?.trim()) {
-      const normalised = normaliseIndianMobile(data.contractorContact);
-      if (!normalised) return { error: 'Contact Number must be a valid 10-digit Indian mobile starting with 6–9' };
-      contractorContact = normalised;
-    }
+  if (data.contractorContact?.trim()) {
+    const normalised = normaliseIndianMobile(data.contractorContact);
+    if (!normalised) return { error: 'Contact Number must be a valid 10-digit Indian mobile starting with 6–9' };
+    contractorContact = normalised;
   }
-  // When SI is not RFP Floated we intentionally drop any contractor values
-  // the client sent (spec §4.3: "server applies the same rule as the form").
 
   return { forestIssue, forestIssueText, contractorName, contractorContact };
 }

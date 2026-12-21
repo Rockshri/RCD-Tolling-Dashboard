@@ -18,7 +18,7 @@ import type { ReactNode } from 'react';
 import { ImageIcon } from 'lucide-react';
 import type { FiltersResponse, PlazaRow } from '../lib/api';
 import { StatusPill } from './StatusPill';
-import { NOT_ASSIGNED, NOT_ENTERED, RFP_FLOATED, STATUS_FIELD_LABELS, DASH } from '../lib/labels';
+import { NOT_ASSIGNED, NOT_ENTERED, SI_WITH_CONTRACTOR, STATUS_FIELD_LABELS, DASH } from '../lib/labels';
 
 export type ColumnGroup = 'Location' | 'Road and Plaza' | 'Status';
 
@@ -160,9 +160,7 @@ export function renderCell(
       return <StatusPill label={s.label} tone={s.tone} />;
     }
     case 'contractor': {
-      const siLabel = findStatus('system_integrator', r.siId, filters).label;
-      const siIsRfp = siLabel === RFP_FLOATED;
-      if (!siIsRfp) return <Grey>{DASH}</Grey>;
+      if (!r.contractorName && !r.contractorContact) return <Grey>{DASH}</Grey>;
       return (
         <div className="space-y-0.5 text-[12px] leading-tight">
           <div className="text-ink break-words">

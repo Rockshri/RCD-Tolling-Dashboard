@@ -14,7 +14,7 @@ import { ImageLightbox } from '../components/ImageLightbox';
 import { dashboardReturnUrl } from '../lib/dashboardReturn';
 import {
   AGENCY_OPTIONS,
-  CONTRACTOR_NAME_MAX, FOREST_ISSUE_OPTIONS, FOREST_ISSUE_TEXT_MAX, RFP_FLOATED,
+  CONTRACTOR_NAME_MAX, FOREST_ISSUE_OPTIONS, FOREST_ISSUE_TEXT_MAX, SI_WITH_CONTRACTOR,
   normaliseIndianMobile,
 } from '../lib/labels';
 
@@ -152,14 +152,11 @@ export function PlazaForm({ mode }: Props) {
     return { roadTotal, structTotal, total, equivalent };
   }, [state]);
 
-  // CR-04: contractor fields only show when Status of System Integrator
-  // resolves to "RFP Floated" in the shared status_options vocabulary. We
-  // compare option ids so we don't trip over label changes.
   const siIsRfpFloated = useMemo(() => {
     if (!filters || !state.siStatusId) return false;
     const opt = filters.statusOptions.system_integrator
       .find((o) => String(o.id) === state.siStatusId);
-    return opt?.label === RFP_FLOATED;
+    return opt?.label != null && SI_WITH_CONTRACTOR.includes(opt.label);
   }, [filters, state.siStatusId]);
 
   function validate(): Record<string, string> {
@@ -234,11 +231,8 @@ export function PlazaForm({ mode }: Props) {
           ? state.forestIssueText.trim()
           : null,
       // Server mirrors this rule, but drop the values client-side too so the
-      // request doesn't carry stale contractor data when SI isn't RFP Floated.
-      contractorName: siIsRfpFloated && state.contractorName.trim()
-        ? state.contractorName.trim()
-        : null,
-      contractorContact: siIsRfpFloated && state.contractorContact.trim()
+      contractorName: state.contractorName.trim() || null,
+      contractorContact: state.contractorContact.trim()
         ? normaliseIndianMobile(state.contractorContact)
         : null,
       agency: state.agency,

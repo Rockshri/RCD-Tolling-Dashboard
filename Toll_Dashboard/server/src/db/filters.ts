@@ -19,6 +19,11 @@ export type Filters = {
   // CR (2026-12-14): explicit agency filter. 'none' matches rows whose
   // agency is NULL (legacy rows that haven't been updated yet).
   agency?: 'BSRDC' | 'BRPNNL' | 'none';
+  // CR (2026-12-16): plaza type (raw label) + forest issue enum. Both
+  // accept 'none' to select rows whose column is NULL (or empty string
+  // for plaza_type_raw, which treats blanks as "not specified").
+  plazaType?: string | 'none';
+  forestIssue?: 'Yes' | 'No' | 'none';
   q?: string;
   // Exclude plazas whose civil status option tone matches this value.
   excludeCivilTone?: 'done' | 'progress' | 'pending' | 'not_feasible' | 'neutral';
@@ -61,6 +66,18 @@ export function buildWhere(f: Filters): SQL | undefined {
       : f.agency === 'none'
         ? isNull(tollPlazas.agency)
         : eq(tollPlazas.agency, f.agency),
+    // plazaType: 'none' = NULL or empty string. Otherwise exact match on
+    // the raw label so the UI filter maps 1:1 to `filters.plazaTypes`.
+    f.plazaType === undefined
+      ? undefined
+      : f.plazaType === 'none'
+        ? or(isNull(tollPlazas.plazaTypeRaw), eq(tollPlazas.plazaTypeRaw, ''))
+        : eq(tollPlazas.plazaTypeRaw, f.plazaType),
+    f.forestIssue === undefined
+      ? undefined
+      : f.forestIssue === 'none'
+        ? isNull(tollPlazas.forestIssue)
+        : eq(tollPlazas.forestIssue, f.forestIssue),
     q
       ? or(
           ilike(tollPlazas.roadName, `%${escapeLike(q)}%`),

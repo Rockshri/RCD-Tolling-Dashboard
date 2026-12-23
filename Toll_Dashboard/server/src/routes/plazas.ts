@@ -165,6 +165,7 @@ plazasRouter.get('/plazas/:id', requireAuth, async (req, res, next) => {
         capturedAt: plazaFiles.capturedAt,
         supersededAt: plazaFiles.supersededAt,
         supersededById: plazaFiles.supersededById,
+        description: plazaFiles.description,
       })
       .from(plazaFiles)
       .where(eq(plazaFiles.plazaId, id));

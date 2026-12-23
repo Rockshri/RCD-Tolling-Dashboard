@@ -7,6 +7,7 @@ import { eq, and, count, isNull } from 'drizzle-orm';
 import { fileTypeFromBuffer } from 'file-type';
 import exifr from 'exifr';
 import { createWorker } from 'tesseract.js';
+import { z } from 'zod';
 import { db } from '../db/client.js';
 import { auditLog, plazaFiles, tollPlazas } from '../db/schema.js';
 import { requireAuth, requireRole } from '../lib/middleware.js';
@@ -297,6 +298,60 @@ filesRouter.get('/plazas/:id/files/:fileId', requireAuth, async (req, res, next)
       plazaId, field: 'file_download', oldValue: null, newValue: String(fileId), changedBy: req.user?.id ?? null,
     });
     fs.createReadStream(full).pipe(res);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// CR (2026-12-16): per-file description edit. Nullable + length-capped at
+// 500 chars; an empty string normalises to NULL so the DB shows "no
+// description" and "" as the same thing. Editor/admin only — matches the
+// upload + delete authorisation.
+const updateFileSchema = z
+  .object({ description: z.string().max(500).nullable() })
+  .strict();
+
+filesRouter.patch('/plazas/:id/files/:fileId', requireRole('editor', 'admin'), async (req, res, next) => {
+  try {
+    const plazaId = Number(req.params.id);
+    const fileId = Number(req.params.fileId);
+    if (!Number.isInteger(plazaId) || !Number.isInteger(fileId)) {
+      res.status(400).json({ error: 'Invalid id' });
+      return;
+    }
+    const parsed = updateFileSchema.parse(req.body);
+    const nextDescription = parsed.description == null
+      ? null
+      : parsed.description.trim() === ''
+        ? null
+        : parsed.description.trim();
+
+    const [existing] = await db
+      .select({ id: plazaFiles.id, description: plazaFiles.description })
+      .from(plazaFiles)
+      .where(and(eq(plazaFiles.id, fileId), eq(plazaFiles.plazaId, plazaId)))
+      .limit(1);
+    if (!existing) { res.status(404).json({ error: 'Not found' }); return; }
+
+    // Skip the UPDATE and the audit entry when nothing actually changed —
+    // keeps the log readable during rapid blur/focus cycles.
+    if ((existing.description ?? null) === nextDescription) {
+      res.status(204).end();
+      return;
+    }
+
+    await db
+      .update(plazaFiles)
+      .set({ description: nextDescription })
+      .where(eq(plazaFiles.id, fileId));
+    await db.insert(auditLog).values({
+      plazaId,
+      field: 'file_description',
+      oldValue: existing.description ?? null,
+      newValue: nextDescription,
+      changedBy: req.user?.id ?? null,
+    });
+    res.status(204).end();
   } catch (e) {
     next(e);
   }

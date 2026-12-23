@@ -261,6 +261,18 @@ export function GeoPhotoViewerModal({ plazaId, onClose }: Props) {
                             <Download size={13} aria-hidden /> Download
                           </a>
                         </div>
+                        {/* CR (2026-12-16): per-photo description, read-only
+                            here. Hidden when empty so tiles stay compact. */}
+                        {f.description && (
+                          <div className="pt-1.5 border-t border-bord">
+                            <div className="text-[10px] uppercase tracking-wide text-grey font-semibold mb-0.5">
+                              Description
+                            </div>
+                            <p className="text-xs text-ink whitespace-pre-wrap break-words">
+                              {f.description}
+                            </p>
+                          </div>
+                        )}
                       </div>
                     </motion.li>
                   );

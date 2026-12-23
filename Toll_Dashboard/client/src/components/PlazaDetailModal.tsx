@@ -258,6 +258,14 @@ export function PlazaDetailModal({ plazaId, filters, onClose }: Props) {
                             <div className="truncate font-medium">{f.originalName}</div>
                             <div className="text-grey">Captured: {formatShortDate(f.capturedAt)}</div>
                             <div className="text-grey">Uploaded: {formatShortDate(f.uploadedAt)}</div>
+                            {/* CR (2026-12-16): read-only description. Only
+                                rendered when non-empty so empty tiles don't
+                                grow a blank row. Editing lives on the form. */}
+                            {f.description && (
+                              <div className="text-ink whitespace-pre-wrap break-words pt-1 border-t border-bord/60">
+                                {f.description}
+                              </div>
+                            )}
                           </div>
                         </button>
                       ))}

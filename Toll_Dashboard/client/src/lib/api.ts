@@ -153,6 +153,10 @@ export type PlazaFile = {
   capturedAt: string | null;
   supersededAt: string | null;
   supersededById: number | null;
+  // CR (2026-12-16): free-text annotation shown below each photo tile on
+  // the PlazaForm edit page and read-only in the detail modal. Null when
+  // the uploader hasn't written one yet.
+  description: string | null;
 };
 
 export class ApiError extends Error {

@@ -8,6 +8,7 @@ import {
   useCreatePlazaMutation,
   useUpdatePlazaMutation,
   useDeletePlazaFileMutation,
+  useUpdatePlazaFileMutation,
 } from '../store/api';
 import { Header } from '../components/Header';
 import { ImageLightbox } from '../components/ImageLightbox';
@@ -581,7 +582,7 @@ export function PlazaForm({ mode }: Props) {
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {sortedPhotos.map((f) => (
-                      <div key={f.id} className="relative group border border-bord rounded-xl overflow-hidden glass-soft">
+                      <div key={f.id} className="relative group border border-bord rounded-xl overflow-hidden glass-soft flex flex-col">
                         <button
                           type="button"
                           onClick={() => setLightbox(f)}
@@ -599,6 +600,17 @@ export function PlazaForm({ mode }: Props) {
                             <div className="text-grey">Uploaded: {formatShortDate(f.uploadedAt)}</div>
                           </div>
                         </button>
+                        {/* CR (2026-12-16): per-photo description. On-blur save
+                            — matches the form's own autosave model (user
+                            commits by clicking away). Submitting the form
+                            itself is handled by the big Save button. */}
+                        {plazaId && (
+                          <PhotoDescriptionInput
+                            plazaId={plazaId}
+                            fileId={f.id}
+                            initial={f.description}
+                          />
+                        )}
                         <button
                           type="button"
                           onClick={() => deleteFile(f.id)}
@@ -858,5 +870,94 @@ function FileUploader({
         />
       </label>
     </Field>
+  );
+}
+
+// Per-photo description field. Local state during typing so the form doesn't
+// re-render every tile on each keystroke; on blur we compare against the
+// value the server last confirmed (`baseline`) and fire the mutation only
+// when it actually changed. The `saved` flash is a brief visual ack so the
+// user knows the blur did write to the server.
+const PHOTO_DESCRIPTION_MAX = 500;
+function PhotoDescriptionInput({
+  plazaId, fileId, initial,
+}: {
+  plazaId: number;
+  fileId: number;
+  initial: string | null;
+}) {
+  const [value, setValue] = useState<string>(initial ?? '');
+  // Baseline mirrors what the server last accepted. Starts at `initial`
+  // and advances after each successful save, so re-blurring without
+  // further edits is a no-op.
+  const [baseline, setBaseline] = useState<string>(initial ?? '');
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [updatePlazaFile] = useUpdatePlazaFileMutation();
+
+  // Re-sync when a refetch brings a different server value (e.g. another
+  // tab edited it). If the local edit already differs, we keep the local
+  // value so the user's in-progress text isn't clobbered.
+  useEffect(() => {
+    const next = initial ?? '';
+    if (next !== baseline) {
+      setBaseline(next);
+      if (value === baseline) setValue(next);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initial]);
+
+  async function commit() {
+    const trimmed = value.trim();
+    if (trimmed === baseline.trim()) return;
+    setStatus('saving');
+    setErrorMsg(null);
+    try {
+      await updatePlazaFile({
+        plazaId,
+        fileId,
+        description: trimmed === '' ? null : trimmed,
+      }).unwrap();
+      setBaseline(trimmed);
+      setStatus('saved');
+      // Quiet the "saved" flash after a beat.
+      setTimeout(() => setStatus((s) => (s === 'saved' ? 'idle' : s)), 1600);
+    } catch (err) {
+      setErrorMsg(errorMessage(err, 'Could not save description'));
+      setStatus('error');
+    }
+  }
+
+  return (
+    <div className="px-2 pb-2">
+      <label className="sr-only" htmlFor={`photo-desc-${fileId}`}>
+        Description for photo
+      </label>
+      <textarea
+        id={`photo-desc-${fileId}`}
+        value={value}
+        onChange={(e) => setValue(e.target.value.slice(0, PHOTO_DESCRIPTION_MAX))}
+        onBlur={commit}
+        placeholder="Add a brief description…"
+        rows={2}
+        maxLength={PHOTO_DESCRIPTION_MAX}
+        className="w-full resize-none rounded-md border border-bord bg-white/40 dark:bg-white/[0.06] text-[12px] text-ink placeholder:text-grey/80 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-accent/50 focus:border-accent/60"
+      />
+      <div className="flex items-center justify-between text-[10px] mt-0.5 min-h-[14px]">
+        <span
+          className={
+            status === 'saved' ? 'text-good'
+              : status === 'saving' ? 'text-grey'
+              : status === 'error' ? 'text-bad' : 'text-grey/70'
+          }
+        >
+          {status === 'saving' ? 'Saving…'
+            : status === 'saved' ? 'Saved'
+            : status === 'error' ? (errorMsg ?? 'Error')
+            : ''}
+        </span>
+        <span className="text-grey/70 num">{value.length}/{PHOTO_DESCRIPTION_MAX}</span>
+      </div>
+    </div>
   );
 }

@@ -48,6 +48,14 @@ export function FilterChips({ filters }: Props) {
     const lbl = state.agency === 'none' ? 'Not set' : state.agency;
     chips.push({ key: 'agency', label: `Agency: ${lbl}` });
   }
+  if (state.plazaType) {
+    const lbl = state.plazaType === 'none' ? 'Not specified' : state.plazaType;
+    chips.push({ key: 'plazaType', label: `Type of Plaza: ${lbl}` });
+  }
+  if (state.forestIssue) {
+    const lbl = state.forestIssue === 'none' ? 'Not recorded' : state.forestIssue;
+    chips.push({ key: 'forestIssue', label: `Forest Issues: ${lbl}` });
+  }
   if (state.q) chips.push({ key: 'q', label: `Search: "${state.q}"` });
 
   if (chips.length === 0) return null;

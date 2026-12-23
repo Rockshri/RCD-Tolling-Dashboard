@@ -69,6 +69,19 @@ export function ImageLightbox({ plazaId, file, history = [], onClose }: Props) {
               <span>Captured: <span className="font-medium text-ink">{formatDate(active.capturedAt)}</span></span>
               <span>Uploaded: <span className="font-medium text-ink">{formatDate(active.uploadedAt)}</span></span>
             </div>
+            {/* CR (2026-12-16): per-photo description read-only. Lives in the
+                header (not the footer) so the user sees it before scrolling
+                to the Maps/Download actions. Hidden when empty. */}
+            {active.description && (
+              <div className="mt-2 pt-2 border-t border-bord/60">
+                <div className="text-[10px] sm:text-[11px] uppercase tracking-wide text-grey font-semibold mb-0.5">
+                  Description
+                </div>
+                <p className="text-xs sm:text-sm text-ink whitespace-pre-wrap break-words">
+                  {active.description}
+                </p>
+              </div>
+            )}
           </div>
           <button
             type="button"

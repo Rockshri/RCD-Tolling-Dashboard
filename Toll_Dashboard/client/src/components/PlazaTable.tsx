@@ -1,5 +1,6 @@
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import type { FiltersResponse, PlazaRow } from '../lib/api';
+import { useFilters, type FilterKey } from '../lib/useFilters';
 import {
   COLUMN_CATALOGUE, type ColumnDef, type ColumnKey, renderCell,
 } from './columnCatalogue';
@@ -25,7 +26,48 @@ function orderedVisibleColumns(visibleKeys: ColumnKey[]): ColumnDef[] {
   return COLUMN_CATALOGUE.filter((c) => set.has(c.key));
 }
 
+// Columns that carry a quick-filter dropdown directly in their header. Each
+// entry maps the table column to the URL filter it writes to, plus the
+// options list built from the server's /filters response. The same URL
+// state powers the main FilterBar, so filtering from either place stays
+// in sync.
+type HeaderFilterOption = { value: string; label: string };
+type HeaderFilterDef = {
+  filterKey: FilterKey;
+  options: (f: FiltersResponse) => HeaderFilterOption[];
+};
+const HEADER_FILTERS: Partial<Record<ColumnKey, HeaderFilterDef>> = {
+  division: {
+    filterKey: 'division',
+    options: (f) => f.divisions.map((d) => ({ value: String(d.id), label: d.name })),
+  },
+  agency: {
+    filterKey: 'agency',
+    options: (f) => [
+      ...f.agencyOptions.map((a) => ({ value: a, label: a })),
+      { value: 'none', label: 'Not set' },
+    ],
+  },
+  plazaType: {
+    filterKey: 'plazaType',
+    options: (f) =>
+      f.plazaTypes.map((t) => ({
+        value: t.type === 'Not specified' ? 'none' : t.type,
+        label: t.type,
+      })),
+  },
+  forestIssue: {
+    filterKey: 'forestIssue',
+    options: () => [
+      { value: 'Yes', label: 'Yes' },
+      { value: 'No', label: 'No' },
+      { value: 'none', label: 'Not recorded' },
+    ],
+  },
+};
+
 export function PlazaTable({ rows, filters, onRowClick, visibleKeys, onOpenPhoto }: Props) {
+  const { state, set } = useFilters();
   // CR-UI Phase A: AutoAnimate on the register body so rows fade in/out
   // when filters change. Respects prefers-reduced-motion automatically.
   const [tbodyRef] = useAutoAnimate<HTMLTableSectionElement>();
@@ -45,16 +87,18 @@ export function PlazaTable({ rows, filters, onRowClick, visibleKeys, onOpenPhoto
   // so trying to keep page-level sticky alongside an overflow-x wrapper never
   // works. Instead, the wrapper is both-axis scrollable with a max-height, and
   // the <th> cells are `sticky top-0` — pinned to the top of the wrapper. The
-  // user scrolls rows inside the box; the header stays in place. A horizontal
-  // scrollbar appears only when the sum of column min-widths exceeds the
-  // box's width (so the default 16 columns don't trigger it on 1280 px+).
+  // user scrolls rows inside the box; the header stays in place.
+  //
+  // CR (2026-12-16): max-height bumped to show more rows at once. The
+  // responsive clamp() gives mobile/laptop viewports a sensible minimum
+  // without ever cropping the sticky header on very short screens.
   const snoMin = 48;
   const tableMinWidth = snoMin + cols.reduce((a, c) => a + c.minWidthPx, 0);
   return (
     <div className="glass rounded-2xl overflow-hidden">
       <div
         className="hidden lg:block overflow-auto rounded-2xl"
-        style={{ maxHeight: 'calc(100vh - 180px)' }}
+        style={{ maxHeight: 'clamp(420px, calc(100vh - 120px), 1400px)' }}
       >
         <table
           className="text-[13px] table-fixed border-separate border-spacing-0"
@@ -69,7 +113,18 @@ export function PlazaTable({ rows, filters, onRowClick, visibleKeys, onOpenPhoto
           <thead>
             <tr>
               <Th>S.No</Th>
-              {cols.map((c) => <Th key={c.key}>{c.label}</Th>)}
+              {cols.map((c) => (
+                <HeaderCell
+                  key={c.key}
+                  col={c}
+                  filters={filters}
+                  activeValue={headerFilterValue(c.key, state)}
+                  onChangeFilter={(v) => {
+                    const def = HEADER_FILTERS[c.key];
+                    if (def) set(def.filterKey, v);
+                  }}
+                />
+              ))}
             </tr>
           </thead>
           <tbody ref={tbodyRef}>
@@ -119,14 +174,69 @@ export function PlazaTable({ rows, filters, onRowClick, visibleKeys, onOpenPhoto
   );
 }
 
+// Resolve the currently-active header filter value for a given column from
+// the useFilters state. Returns undefined when the column has no header
+// filter OR the filter is not set.
+function headerFilterValue(
+  colKey: ColumnKey,
+  state: ReturnType<typeof useFilters>['state'],
+): string | undefined {
+  const def = HEADER_FILTERS[colKey];
+  if (!def) return undefined;
+  return state[def.filterKey];
+}
+
+function HeaderCell({
+  col, filters, activeValue, onChangeFilter,
+}: {
+  col: ColumnDef;
+  filters: FiltersResponse;
+  activeValue: string | undefined;
+  onChangeFilter: (v: string | undefined) => void;
+}) {
+  const filterDef = HEADER_FILTERS[col.key];
+  if (!filterDef) return <Th>{col.label}</Th>;
+
+  const options = filterDef.options(filters);
+  const active = activeValue != null && activeValue !== '';
+  return (
+    <Th>
+      <div className="flex flex-col gap-1">
+        <span className="truncate">{col.label}</span>
+        <select
+          aria-label={`Filter by ${col.label}`}
+          value={activeValue ?? ''}
+          // Stop click/keydown propagating so the native select interaction
+          // doesn't trigger any ancestor (row click handlers in the body,
+          // sticky-header focus scrolls, etc.).
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => onChangeFilter(e.target.value === '' ? undefined : e.target.value)}
+          className={`w-full rounded px-1.5 py-0.5 text-[11px] font-semibold normal-case tracking-normal
+            bg-white/15 border text-white hover:bg-white/25 focus:outline-none focus:ring-1 focus:ring-white/60
+            ${active ? 'border-white/80' : 'border-white/30'}`}
+        >
+          <option value="" className="text-ink">All</option>
+          {options.map((o) => (
+            <option key={o.value} value={o.value} className="text-ink">
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </div>
+    </Th>
+  );
+}
+
 function Th({ children }: { children: React.ReactNode }) {
   // Solid dark-grey header (bg-darkgrey = #2b333d) with white text. White on
   // this gives ~12:1 contrast — well above WCAG AA. Sticky to the TOP of the
   // scroll box (top: 0), not the page header, because the enclosing wrapper is
-  // now the scroll container.
+  // now the scroll container. `align-top` so columns with a filter dropdown
+  // beneath the label line up with plain-label columns at the baseline of
+  // the text.
   return (
     <th
-      className="sticky top-0 z-10 bg-darkgrey text-white px-2 py-2 text-left font-heading font-semibold text-[11px] leading-tight uppercase tracking-wide align-bottom whitespace-normal break-words shadow-[0_2px_4px_-1px_rgba(0,0,0,0.35)] first:rounded-tl-2xl last:rounded-tr-2xl"
+      className="sticky top-0 z-10 bg-darkgrey text-white px-2 py-2 text-left font-heading font-semibold text-[11px] leading-tight uppercase tracking-wide align-top whitespace-normal break-words shadow-[0_2px_4px_-1px_rgba(0,0,0,0.35)] first:rounded-tl-2xl last:rounded-tr-2xl"
     >
       {children}
     </th>

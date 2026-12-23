@@ -16,6 +16,17 @@ const agencyParam = z
   .union([z.literal('none'), z.enum(AGENCY_OPTIONS)])
   .optional();
 
+// Plaza type is a raw label from the status catalogue; blanks are legal
+// and surface as "Not specified" on the client. Bound length so the schema
+// still rejects garbage input without second-guessing the catalogue.
+const plazaTypeParam = z
+  .union([z.literal('none'), z.string().min(1).max(500)])
+  .optional();
+
+const forestIssueParam = z
+  .union([z.literal('none'), z.enum(['Yes', 'No'])])
+  .optional();
+
 export const filtersSchema = z
   .object({
     zone: z.coerce.number().int().positive().optional(),
@@ -29,6 +40,8 @@ export const filtersSchema = z
     locationFinalized: locationFinalizedParam,
     entryType: z.enum(['road', 'bridge']).optional(),
     agency: agencyParam,
+    plazaType: plazaTypeParam,
+    forestIssue: forestIssueParam,
     q: z.string().min(1).max(200).optional(),
     // Exclude plazas whose civil-work status has the given tone. Used by the
     // dashboard to hide Not Feasible plazas from the main register/charts by
@@ -60,6 +73,8 @@ export function parseFilters(query: unknown): Filters {
   if (parsed.locationFinalized !== undefined) f.locationFinalized = parsed.locationFinalized;
   if (parsed.entryType !== undefined) f.entryType = parsed.entryType;
   if (parsed.agency !== undefined) f.agency = parsed.agency;
+  if (parsed.plazaType !== undefined) f.plazaType = parsed.plazaType;
+  if (parsed.forestIssue !== undefined) f.forestIssue = parsed.forestIssue;
   if (parsed.q !== undefined) f.q = parsed.q;
   if (parsed.excludeCivilTone !== undefined) f.excludeCivilTone = parsed.excludeCivilTone;
   return f;

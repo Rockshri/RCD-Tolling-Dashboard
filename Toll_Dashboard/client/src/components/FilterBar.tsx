@@ -215,6 +215,33 @@ export function FilterBar({ filters }: Props) {
             ]}
           />
         )}
+        {visible('plazaType') && (
+          <Select
+            label="Type of Plaza"
+            value={state.plazaType}
+            onChange={(v) => set('plazaType', v)}
+            // Options come from the /filters endpoint. Plazas with no type
+            // land in a "Not specified" bucket already produced by the
+            // server, so the filter list mirrors what the user sees in the
+            // detail view.
+            options={filters.plazaTypes.map((t) => ({
+              value: t.type === 'Not specified' ? 'none' : t.type,
+              label: t.type,
+            }))}
+          />
+        )}
+        {visible('forestIssue') && (
+          <Select
+            label="Forest Issues"
+            value={state.forestIssue}
+            onChange={(v) => set('forestIssue', v)}
+            options={[
+              { value: 'Yes', label: 'Yes' },
+              { value: 'No',  label: 'No' },
+              { value: 'none', label: 'Not recorded' },
+            ]}
+          />
+        )}
         <div className="col-span-1 md:col-span-2 lg:col-span-4 flex gap-3 items-end">
           <div className="flex-1">
             <label className="block text-[11px] font-semibold uppercase tracking-wide text-grey mb-1">

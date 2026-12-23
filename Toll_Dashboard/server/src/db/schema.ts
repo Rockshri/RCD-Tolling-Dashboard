@@ -211,7 +211,16 @@ export const plazaFiles = pgTable('plaza_files', {
   supersededAt: timestamp('superseded_at', { withTimezone: true }),
   supersededById: integer('superseded_by'),
   capturedAt: timestamp('captured_at', { withTimezone: true }),
-});
+  // CR (2026-12-16): optional free-text annotation shown below each photo
+  // tile on the PlazaForm edit page (and read-only in the detail modal).
+  // Max 500 chars — matches the server zod bound and the DB check.
+  description: text('description'),
+}, (t) => [
+  check(
+    'plaza_files_description_chk',
+    sql`${t.description} IS NULL OR length(${t.description}) <= 500`,
+  ),
+]);
 
 export const auditLog = pgTable('audit_log', {
   id: bigserial('id', { mode: 'number' }).primaryKey(),

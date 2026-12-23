@@ -172,6 +172,18 @@ export const api = createApi({
         { type: 'Plazas', id: 'LIST' },
       ],
     }),
+    // CR (2026-12-16): patch metadata on a single file. Only `description`
+    // is editable today; expanding this later is a schema change, not an
+    // endpoint change. Invalidates the parent Plaza so the modal re-reads
+    // the fresh description from the server without manual refetch.
+    updatePlazaFile: builder.mutation<void, { plazaId: number; fileId: number; description: string | null }>({
+      query: ({ plazaId, fileId, description }) => ({
+        url: `/plazas/${plazaId}/files/${fileId}`,
+        method: 'PATCH',
+        body: { description },
+      }),
+      invalidatesTags: (_r, _e, { plazaId }) => [{ type: 'Plaza', id: plazaId }],
+    }),
     deletePlaza: builder.mutation<{ ok: true; deletedId: number }, number>({
       query: (id) => ({ url: `/plazas/${id}`, method: 'DELETE' }),
       invalidatesTags: (_r, _e, id) => [
@@ -261,6 +273,7 @@ export const {
   useCreatePlazaMutation,
   useUpdatePlazaMutation,
   useDeletePlazaFileMutation,
+  useUpdatePlazaFileMutation,
   useDeletePlazaMutation,
   useDeleteAllPlazasMutation,
   useGetAdminUsersQuery,

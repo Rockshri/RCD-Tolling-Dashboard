@@ -14,7 +14,7 @@
 // you need to rename a key, add migration logic in useColumnPrefs that maps
 // the old key to the new one (never silently drop a user's selection).
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ImageIcon } from 'lucide-react';
 import type { FiltersResponse, PlazaRow } from '../lib/api';
 import { StatusPill } from './StatusPill';
@@ -74,10 +74,10 @@ export const COLUMN_CATALOGUE: ColumnDef[] = [
   { key: 'civil',             label: STATUS_FIELD_LABELS.civil,                 group: 'Status', default: true,                  minWidthPx: 130 },
   // CR (2026-12-24): civil work sub-phases, inline-editable. Default ON so
   // they're visible right after Status of Civil Work in the register.
-  { key: 'civilEw',           label: 'E/W',                                     group: 'Status', default: true,  nowrap: true,   minWidthPx: 110 },
-  { key: 'civilGsb',          label: 'GSB',                                     group: 'Status', default: true,  nowrap: true,   minWidthPx: 110 },
-  { key: 'civilDlc',          label: 'DLC',                                     group: 'Status', default: true,  nowrap: true,   minWidthPx: 110 },
-  { key: 'civilPqc',          label: 'PQC',                                     group: 'Status', default: true,  nowrap: true,   minWidthPx: 110 },
+  { key: 'civilEw',           label: 'E/W',                                     group: 'Status', default: true,                  minWidthPx: 140 },
+  { key: 'civilGsb',          label: 'GSB',                                     group: 'Status', default: true,                  minWidthPx: 140 },
+  { key: 'civilDlc',          label: 'DLC',                                     group: 'Status', default: true,                  minWidthPx: 140 },
+  { key: 'civilPqc',          label: 'PQC',                                     group: 'Status', default: true,                  minWidthPx: 140 },
   { key: 'layout',            label: STATUS_FIELD_LABELS.layout,                group: 'Status', default: true,                  minWidthPx: 110 },
   { key: 'si',                label: STATUS_FIELD_LABELS.system_integrator,     group: 'Status', default: true,                  minWidthPx: 130 },
   { key: 'contractor',        label: 'System Integrator Contractor details',    group: 'Status', default: true,                  minWidthPx: 170 },
@@ -135,11 +135,21 @@ function SubphaseCell({
 }) {
   const [draft, setDraft] = useState<string>(value ?? '');
   const original = value ?? '';
+  const taRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Keep draft in sync when the server value changes (e.g. RTK Query refetch
   // after another user edits the same row). Safe to run on every value change
   // because commits happen on blur, well before the invalidation lands.
   useEffect(() => { setDraft(value ?? ''); }, [value]);
+
+  // Auto-resize to content so the full string is always visible (wraps instead
+  // of truncating). Runs on every draft change and once on mount.
+  useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = `${ta.scrollHeight}px`;
+  }, [draft]);
 
   function commit() {
     const trimmed = draft.trim();
@@ -149,19 +159,21 @@ function SubphaseCell({
   }
 
   return (
-    <input
-      type="text"
+    <textarea
+      ref={taRef}
+      rows={1}
       value={draft}
       maxLength={100}
       onClick={(e) => e.stopPropagation()}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur(); }
-        else if (e.key === 'Escape') { setDraft(original); (e.target as HTMLInputElement).blur(); }
+        // Enter commits (short labels — newlines don't make sense here).
+        if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); }
+        else if (e.key === 'Escape') { setDraft(original); (e.target as HTMLTextAreaElement).blur(); }
       }}
       placeholder="—"
-      className="w-full min-w-0 bg-transparent border border-transparent hover:border-bord focus:border-accent focus:bg-card rounded px-1.5 py-0.5 text-[12px] text-ink outline-none"
+      className="w-full min-w-0 resize-none overflow-hidden bg-transparent border border-transparent hover:border-bord focus:border-accent focus:bg-card rounded px-1.5 py-1 text-sm font-bold text-ink outline-none break-words whitespace-pre-wrap leading-snug"
     />
   );
 }
@@ -217,7 +229,9 @@ export function renderCell(
       const v = r[key];
       if (!callbacks?.onSubphaseSave) {
         // Read-only (viewer role or callback not wired).
-        return v?.trim() ? v : <Grey>{DASH}</Grey>;
+        return v?.trim()
+          ? <span className="text-sm font-bold text-ink break-words whitespace-normal">{v}</span>
+          : <Grey>{DASH}</Grey>;
       }
       return <SubphaseCell plazaId={r.id} field={key} value={v} onSave={callbacks.onSubphaseSave} />;
     }

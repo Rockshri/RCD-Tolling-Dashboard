@@ -175,6 +175,25 @@ export function PlazaDetailModal({ plazaId, filters, onClose }: Props) {
                 </ul>
               </section>
 
+              <section>
+                <h3 className="font-heading font-semibold text-sm uppercase tracking-wide text-grey mb-2">Civil Work Sub-phases</h3>
+                <ul className="divide-y divide-bord border border-bord rounded">
+                  {([
+                    ['E/W', data.civilEw],
+                    ['GSB', data.civilGsb],
+                    ['DLC', data.civilDlc],
+                    ['PQC', data.civilPqc],
+                  ] as const).map(([label, value]) => (
+                    <li key={label} className="flex items-center justify-between gap-4 px-3 py-2.5">
+                      <span className="font-semibold text-ink text-sm sm:text-base">{label}</span>
+                      <span className="text-base font-bold text-ink break-words text-right max-w-[60%]">
+                        {value?.trim() ? value : <span className="font-normal text-grey">{NOT_UPDATED}</span>}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
               {(data.contractorName || data.contractorContact) && (
                 <Section title="System Integrator Contractor details" index={3}>
                   <KV k="Name" v={data.contractorName ?? NOT_ENTERED} />

@@ -68,6 +68,10 @@ export type PlazaRow = {
   entryKind: string | null;
   divisionName: string | null;
   civilId: number | null;
+  civilEw: string | null;
+  civilGsb: string | null;
+  civilDlc: string | null;
+  civilPqc: string | null;
   layoutId: number | null;
   siId: number | null;
   notificationId: number | null;
@@ -121,6 +125,10 @@ export type PlazaDetail = {
   plazaTypeRaw: string | null;
   locationFinalized: string | null;
   civilStatusId: number | null;
+  civilEw: string | null;
+  civilGsb: string | null;
+  civilDlc: string | null;
+  civilPqc: string | null;
   layoutStatusId: number | null;
   siStatusId: number | null;
   notificationStatusId: number | null;

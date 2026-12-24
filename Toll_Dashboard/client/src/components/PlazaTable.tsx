@@ -2,7 +2,7 @@ import { useAutoAnimate } from '@formkit/auto-animate/react';
 import type { FiltersResponse, PlazaRow } from '../lib/api';
 import { useFilters, type FilterKey } from '../lib/useFilters';
 import {
-  COLUMN_CATALOGUE, type ColumnDef, type ColumnKey, renderCell,
+  COLUMN_CATALOGUE, type CivilSubphaseKey, type ColumnDef, type ColumnKey, renderCell,
 } from './columnCatalogue';
 
 type Props = {
@@ -17,6 +17,8 @@ type Props = {
   visibleKeys: ColumnKey[];
   /** Fired by the Photo column's "View photo" button. */
   onOpenPhoto?: (plazaId: number) => void;
+  /** Fired when an inline civil sub-phase cell commits a new value. */
+  onSubphaseSave?: (plazaId: number, field: CivilSubphaseKey, value: string | null) => void;
 };
 
 // Preserves the catalogue's fixed display order regardless of toggle order
@@ -66,7 +68,7 @@ const HEADER_FILTERS: Partial<Record<ColumnKey, HeaderFilterDef>> = {
   },
 };
 
-export function PlazaTable({ rows, filters, onRowClick, visibleKeys, onOpenPhoto }: Props) {
+export function PlazaTable({ rows, filters, onRowClick, visibleKeys, onOpenPhoto, onSubphaseSave }: Props) {
   const { state, set } = useFilters();
   // CR-UI Phase A: AutoAnimate on the register body so rows fade in/out
   // when filters change. Respects prefers-reduced-motion automatically.
@@ -139,7 +141,7 @@ export function PlazaTable({ rows, filters, onRowClick, visibleKeys, onOpenPhoto
                 <Td mono bold nowrap>{idx + 1}</Td>
                 {cols.map((c) => (
                   <Td key={c.key} mono={c.mono} nowrap={c.nowrap}>
-                    {renderCell(c.key, r, filters, { onOpenPhoto })}
+                    {renderCell(c.key, r, filters, { onOpenPhoto, onSubphaseSave })}
                   </Td>
                 ))}
               </tr>
@@ -161,7 +163,7 @@ export function PlazaTable({ rows, filters, onRowClick, visibleKeys, onOpenPhoto
                   <div key={c.key} className="text-sm">
                     <span className="font-bold text-grey text-xs block uppercase tracking-wider">{c.label}</span>
                     <div className={`text-ink break-words text-base ${c.mono ? 'num' : ''}`}>
-                      {renderCell(c.key, r, filters, { onOpenPhoto })}
+                      {renderCell(c.key, r, filters, { onOpenPhoto, onSubphaseSave })}
                     </div>
                   </div>
                 ))}

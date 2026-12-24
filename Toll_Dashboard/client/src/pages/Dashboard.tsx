@@ -21,6 +21,7 @@ import { rememberDashboardSearch } from '../lib/dashboardReturn';
 import {
   api,
   useDeleteAllPlazasMutation,
+  useUpdatePlazaSubphasesMutation,
   useGetFiltersQuery,
   useGetPlazasQuery,
   useGetSummaryQuery,
@@ -39,6 +40,15 @@ export function Dashboard() {
   const dispatch = useAppDispatch();
   const { me } = useAuth();
   const [deleteAllPlazas, { isLoading: deletingAll }] = useDeleteAllPlazasMutation();
+  const [updateSubphases] = useUpdatePlazaSubphasesMutation();
+  const canWrite = me?.role === 'editor' || me?.role === 'admin';
+  const onSubphaseSave = canWrite
+    ? (plazaId: number, field: 'civilEw' | 'civilGsb' | 'civilDlc' | 'civilPqc', value: string | null) => {
+        void updateSubphases({ id: plazaId, patch: { [field]: value } }).unwrap().catch((e) => {
+          window.alert('Save failed: ' + ((e as { data?: { error?: string } })?.data?.error ?? 'unknown error'));
+        });
+      }
+    : undefined;
 
   const sectionMotion = reduced
     ? {}
@@ -187,6 +197,7 @@ export function Dashboard() {
             <PlazaTable
               rows={list.rows}
               filters={filters}
+              onSubphaseSave={onSubphaseSave}
               onRowClick={(id) => setSelected(id)}
               visibleKeys={columnPrefs.keys}
               onOpenPhoto={(id) => setPhotoFor(id)}
@@ -234,6 +245,7 @@ export function Dashboard() {
                 <PlazaTable
                   rows={nfList.rows}
                   filters={filters}
+                  onSubphaseSave={onSubphaseSave}
                   onRowClick={(id) => setSelected(id)}
                   visibleKeys={columnPrefs.keys}
                   onOpenPhoto={(id) => setPhotoFor(id)}

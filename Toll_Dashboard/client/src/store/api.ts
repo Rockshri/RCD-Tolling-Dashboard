@@ -184,6 +184,20 @@ export const api = createApi({
       }),
       invalidatesTags: (_r, _e, { plazaId }) => [{ type: 'Plaza', id: plazaId }],
     }),
+    updatePlazaSubphases: builder.mutation<
+      { id: number; civilEw: string | null; civilGsb: string | null; civilDlc: string | null; civilPqc: string | null },
+      { id: number; patch: Partial<{ civilEw: string | null; civilGsb: string | null; civilDlc: string | null; civilPqc: string | null }> }
+    >({
+      query: ({ id, patch }) => ({
+        url: `/plazas/${id}/civil-subphases`,
+        method: 'PATCH',
+        body: patch,
+      }),
+      invalidatesTags: (_r, _e, { id }) => [
+        { type: 'Plaza', id },
+        { type: 'Plazas', id: 'LIST' },
+      ],
+    }),
     deletePlaza: builder.mutation<{ ok: true; deletedId: number }, number>({
       query: (id) => ({ url: `/plazas/${id}`, method: 'DELETE' }),
       invalidatesTags: (_r, _e, id) => [
@@ -275,6 +289,7 @@ export const {
   useDeletePlazaFileMutation,
   useUpdatePlazaFileMutation,
   useDeletePlazaMutation,
+  useUpdatePlazaSubphasesMutation,
   useDeleteAllPlazasMutation,
   useGetAdminUsersQuery,
   useCreateUserMutation,

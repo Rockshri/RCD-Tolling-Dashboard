@@ -82,6 +82,10 @@ plazasRouter.get('/plazas', requireAuth, async (req, res, next) => {
         entryKind: tollPlazas.entryKind,
         divisionName: divisions.name,
         civilId: tollPlazas.civilStatusId,
+        civilEw: tollPlazas.civilEw,
+        civilGsb: tollPlazas.civilGsb,
+        civilDlc: tollPlazas.civilDlc,
+        civilPqc: tollPlazas.civilPqc,
         layoutId: tollPlazas.layoutStatusId,
         siId: tollPlazas.siStatusId,
         notificationId: tollPlazas.notificationStatusId,
@@ -213,6 +217,10 @@ const plazaInput = z.object({
   plazaTypeRaw: z.string().max(255).nullish(),
   locationFinalized: z.enum(LOCATION_FINALIZED_OPTIONS).nullish(),
   civilStatusId: z.number().int().positive().nullish(),
+  civilEw:  z.string().trim().min(1).max(100).nullish(),
+  civilGsb: z.string().trim().min(1).max(100).nullish(),
+  civilDlc: z.string().trim().min(1).max(100).nullish(),
+  civilPqc: z.string().trim().min(1).max(100).nullish(),
   layoutStatusId: z.number().int().positive().nullish(),
   siStatusId: z.number().int().positive().nullish(),
   notificationStatusId: z.number().int().positive().nullish(),
@@ -320,6 +328,10 @@ plazasRouter.post('/plazas', requireRole('editor', 'admin'), async (req, res, ne
         plazaTypeRaw: data.plazaTypeRaw ?? null,
         locationFinalized: data.locationFinalized ?? null,
         civilStatusId: data.civilStatusId ?? null,
+        civilEw: data.civilEw ?? null,
+        civilGsb: data.civilGsb ?? null,
+        civilDlc: data.civilDlc ?? null,
+        civilPqc: data.civilPqc ?? null,
         layoutStatusId: data.layoutStatusId ?? null,
         siStatusId: data.siStatusId ?? null,
         notificationStatusId: data.notificationStatusId ?? null,
@@ -405,6 +417,46 @@ plazasRouter.put('/plazas/:id', requireRole('editor', 'admin'), async (req, res,
       await db.insert(auditLog).values(diffRows);
     }
     res.json(updated);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Inline edit of the four civil sub-phase fields from the register. Accepts a
+// partial — only the keys the client sends are updated; unmentioned keys stay
+// as they are. Send `null` to clear a cell.
+const subphaseInput = z.object({
+  civilEw:  z.string().trim().min(1).max(100).nullable().optional(),
+  civilGsb: z.string().trim().min(1).max(100).nullable().optional(),
+  civilDlc: z.string().trim().min(1).max(100).nullable().optional(),
+  civilPqc: z.string().trim().min(1).max(100).nullable().optional(),
+}).strict();
+
+plazasRouter.patch('/plazas/:id/civil-subphases', requireRole('editor', 'admin'), async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Invalid id' });
+      return;
+    }
+    const data = subphaseInput.parse(req.body);
+    if (Object.keys(data).length === 0) {
+      res.status(400).json({ error: 'At least one of civilEw, civilGsb, civilDlc, civilPqc is required' });
+      return;
+    }
+    const [row] = await db
+      .update(tollPlazas)
+      .set(data)
+      .where(eq(tollPlazas.id, id))
+      .returning({
+        id: tollPlazas.id,
+        civilEw: tollPlazas.civilEw,
+        civilGsb: tollPlazas.civilGsb,
+        civilDlc: tollPlazas.civilDlc,
+        civilPqc: tollPlazas.civilPqc,
+      });
+    if (!row) { res.status(404).json({ error: 'Not found' }); return; }
+    res.json(row);
   } catch (e) {
     next(e);
   }

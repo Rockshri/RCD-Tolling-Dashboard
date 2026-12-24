@@ -14,11 +14,13 @@
 // you need to rename a key, add migration logic in useColumnPrefs that maps
 // the old key to the new one (never silently drop a user's selection).
 
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ImageIcon } from 'lucide-react';
 import type { FiltersResponse, PlazaRow } from '../lib/api';
 import { StatusPill } from './StatusPill';
 import { NOT_ASSIGNED, NOT_ENTERED, SI_WITH_CONTRACTOR, STATUS_FIELD_LABELS, DASH } from '../lib/labels';
+
+export type CivilSubphaseKey = 'civilEw' | 'civilGsb' | 'civilDlc' | 'civilPqc';
 
 export type ColumnGroup = 'Location' | 'Road and Plaza' | 'Status';
 
@@ -29,7 +31,7 @@ export type ColumnKey =
   | 'roadLen2lane' | 'roadLen4lane' | 'roadLenTotal'
   | 'structLen2lane' | 'structLen4lane' | 'structLenTotal'
   | 'totalLen' | 'equivalentLen'
-  | 'locationFinalized' | 'civil' | 'layout' | 'si'
+  | 'locationFinalized' | 'civil' | 'civilEw' | 'civilGsb' | 'civilDlc' | 'civilPqc' | 'layout' | 'si'
   | 'contractor' | 'notification' | 'operator' | 'forestIssue' | 'photo' | 'remark';
 
 export type ColumnDef = {
@@ -70,6 +72,12 @@ export const COLUMN_CATALOGUE: ColumnDef[] = [
   // Status
   { key: 'locationFinalized', label: 'Location Finalized',                      group: 'Status', default: true,                  minWidthPx: 120 },
   { key: 'civil',             label: STATUS_FIELD_LABELS.civil,                 group: 'Status', default: true,                  minWidthPx: 130 },
+  // CR (2026-12-24): civil work sub-phases, inline-editable. Default ON so
+  // they're visible right after Status of Civil Work in the register.
+  { key: 'civilEw',           label: 'E/W',                                     group: 'Status', default: true,  nowrap: true,   minWidthPx: 110 },
+  { key: 'civilGsb',          label: 'GSB',                                     group: 'Status', default: true,  nowrap: true,   minWidthPx: 110 },
+  { key: 'civilDlc',          label: 'DLC',                                     group: 'Status', default: true,  nowrap: true,   minWidthPx: 110 },
+  { key: 'civilPqc',          label: 'PQC',                                     group: 'Status', default: true,  nowrap: true,   minWidthPx: 110 },
   { key: 'layout',            label: STATUS_FIELD_LABELS.layout,                group: 'Status', default: true,                  minWidthPx: 110 },
   { key: 'si',                label: STATUS_FIELD_LABELS.system_integrator,     group: 'Status', default: true,                  minWidthPx: 130 },
   { key: 'contractor',        label: 'System Integrator Contractor details',    group: 'Status', default: true,                  minWidthPx: 170 },
@@ -105,7 +113,58 @@ const Grey = ({ children }: { children: ReactNode }) => (
 export type CellCallbacks = {
   /** Open the dedicated geo-image viewer modal for this plaza id. */
   onOpenPhoto?: (plazaId: number) => void;
+  /**
+   * Save a civil sub-phase cell edit. Receives the new string (or null to
+   * clear). Only provided when the current user is editor/admin; when
+   * undefined the cells render read-only.
+   */
+  onSubphaseSave?: (plazaId: number, field: CivilSubphaseKey, value: string | null) => void;
 };
+
+/**
+ * Tiny inline text editor used by the four civil sub-phase columns. Click a
+ * cell to focus; blur or Enter commits; Esc restores the original value.
+ * Click-away on the row is prevented via stopPropagation so editing doesn't
+ * open the detail modal.
+ */
+function SubphaseCell({
+  plazaId, field, value, onSave,
+}: {
+  plazaId: number; field: CivilSubphaseKey; value: string | null;
+  onSave: (plazaId: number, field: CivilSubphaseKey, value: string | null) => void;
+}) {
+  const [draft, setDraft] = useState<string>(value ?? '');
+  const original = value ?? '';
+
+  // Keep draft in sync when the server value changes (e.g. RTK Query refetch
+  // after another user edits the same row). Safe to run on every value change
+  // because commits happen on blur, well before the invalidation lands.
+  useEffect(() => { setDraft(value ?? ''); }, [value]);
+
+  function commit() {
+    const trimmed = draft.trim();
+    const next = trimmed === '' ? null : trimmed;
+    if ((value ?? null) === next) return;
+    onSave(plazaId, field, next);
+  }
+
+  return (
+    <input
+      type="text"
+      value={draft}
+      maxLength={100}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur(); }
+        else if (e.key === 'Escape') { setDraft(original); (e.target as HTMLInputElement).blur(); }
+      }}
+      placeholder="—"
+      className="w-full min-w-0 bg-transparent border border-transparent hover:border-bord focus:border-accent focus:bg-card rounded px-1.5 py-0.5 text-[12px] text-ink outline-none"
+    />
+  );
+}
 
 /** Render a single cell for a given plaza row and column key. */
 export function renderCell(
@@ -150,6 +209,17 @@ export function renderCell(
     case 'civil': {
       const s = findStatus('civil', r.civilId, filters);
       return <StatusPill label={s.label} tone={s.tone} />;
+    }
+    case 'civilEw':
+    case 'civilGsb':
+    case 'civilDlc':
+    case 'civilPqc': {
+      const v = r[key];
+      if (!callbacks?.onSubphaseSave) {
+        // Read-only (viewer role or callback not wired).
+        return v?.trim() ? v : <Grey>{DASH}</Grey>;
+      }
+      return <SubphaseCell plazaId={r.id} field={key} value={v} onSave={callbacks.onSubphaseSave} />;
     }
     case 'layout': {
       const s = findStatus('layout', r.layoutId, filters);

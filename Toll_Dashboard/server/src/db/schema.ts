@@ -135,6 +135,12 @@ export const tollPlazas = pgTable('toll_plazas', {
   locationFinalized: text('location_finalized'),
 
   civilStatusId: integer('civil_status_id').references(() => statusOptions.id),
+  // CR (2026-12-24): four civil sub-phase free-form text fields surfaced on
+  // the register right after Status of Civil Work. Length-capped by DB CHECK.
+  civilEw: text('civil_ew'),
+  civilGsb: text('civil_gsb'),
+  civilDlc: text('civil_dlc'),
+  civilPqc: text('civil_pqc'),
   layoutStatusId: integer('layout_status_id').references(() => statusOptions.id),
   siStatusId: integer('si_status_id').references(() => statusOptions.id),
   notificationStatusId: integer('notification_status_id').references(() => statusOptions.id),
@@ -186,6 +192,22 @@ export const tollPlazas = pgTable('toll_plazas', {
   check(
     'toll_plazas_agency_chk',
     sql`${t.agency} IS NULL OR ${t.agency} IN ('BSRDC', 'BRPNNL')`,
+  ),
+  check(
+    'civil_ew_chk',
+    sql`${t.civilEw} IS NULL OR length(btrim(${t.civilEw})) BETWEEN 1 AND 100`,
+  ),
+  check(
+    'civil_gsb_chk',
+    sql`${t.civilGsb} IS NULL OR length(btrim(${t.civilGsb})) BETWEEN 1 AND 100`,
+  ),
+  check(
+    'civil_dlc_chk',
+    sql`${t.civilDlc} IS NULL OR length(btrim(${t.civilDlc})) BETWEEN 1 AND 100`,
+  ),
+  check(
+    'civil_pqc_chk',
+    sql`${t.civilPqc} IS NULL OR length(btrim(${t.civilPqc})) BETWEEN 1 AND 100`,
   ),
   index('toll_plazas_agency_idx').on(t.agency),
 ]);

@@ -39,6 +39,10 @@ type FormState = {
   plazaTypeRaw: string;
   locationFinalized: string;
   civilStatusId: string;
+  civilEw: string;
+  civilGsb: string;
+  civilDlc: string;
+  civilPqc: string;
   layoutStatusId: string;
   siStatusId: string;
   notificationStatusId: string;
@@ -56,7 +60,8 @@ const empty: FormState = {
   chainageRaw: '', latitude: '', longitude: '',
   roadLen2laneKm: '', roadLen4laneKm: '', structLen2laneKm: '', structLen4laneKm: '',
   apc: '', plazaTypeRaw: '', locationFinalized: '',
-  civilStatusId: '', layoutStatusId: '', siStatusId: '', notificationStatusId: '', operatorStatusId: '',
+  civilStatusId: '', civilEw: '', civilGsb: '', civilDlc: '', civilPqc: '',
+  layoutStatusId: '', siStatusId: '', notificationStatusId: '', operatorStatusId: '',
   remark: '',
   forestIssue: '', forestIssueText: '', contractorName: '', contractorContact: '',
   agency: '',
@@ -123,6 +128,10 @@ export function PlazaForm({ mode }: Props) {
       plazaTypeRaw: p.plazaTypeRaw ?? '',
       locationFinalized: p.locationFinalized ?? '',
       civilStatusId: p.civilStatusId != null ? String(p.civilStatusId) : '',
+      civilEw: p.civilEw ?? '',
+      civilGsb: p.civilGsb ?? '',
+      civilDlc: p.civilDlc ?? '',
+      civilPqc: p.civilPqc ?? '',
       layoutStatusId: p.layoutStatusId != null ? String(p.layoutStatusId) : '',
       siStatusId: p.siStatusId != null ? String(p.siStatusId) : '',
       notificationStatusId: p.notificationStatusId != null ? String(p.notificationStatusId) : '',
@@ -221,6 +230,10 @@ export function PlazaForm({ mode }: Props) {
       plazaTypeRaw: state.plazaTypeRaw || null,
       locationFinalized: state.locationFinalized || null,
       civilStatusId: state.civilStatusId ? Number(state.civilStatusId) : null,
+      civilEw:  state.civilEw.trim()  || null,
+      civilGsb: state.civilGsb.trim() || null,
+      civilDlc: state.civilDlc.trim() || null,
+      civilPqc: state.civilPqc.trim() || null,
       layoutStatusId: state.layoutStatusId ? Number(state.layoutStatusId) : null,
       siStatusId: state.siStatusId ? Number(state.siStatusId) : null,
       notificationStatusId: state.notificationStatusId ? Number(state.notificationStatusId) : null,
@@ -455,6 +468,10 @@ export function PlazaForm({ mode }: Props) {
 
         <FormSection step={nextStep()} title="Statuses" caption="Current stage of each workstream" motionProps={sectionMotion}>
           <StatusSelect label="Civil Work" value={state.civilStatusId} opts={filters.statusOptions.civil} onChange={set('civilStatusId')} />
+          <Field label="E/W"><input className={inputCls} value={state.civilEw}  maxLength={100} onChange={set('civilEw')}  placeholder="Free text (e.g. Done, 80%)" /></Field>
+          <Field label="GSB"><input className={inputCls} value={state.civilGsb} maxLength={100} onChange={set('civilGsb')} placeholder="Free text" /></Field>
+          <Field label="DLC"><input className={inputCls} value={state.civilDlc} maxLength={100} onChange={set('civilDlc')} placeholder="Free text" /></Field>
+          <Field label="PQC"><input className={inputCls} value={state.civilPqc} maxLength={100} onChange={set('civilPqc')} placeholder="Free text" /></Field>
           <StatusSelect label="Layout" value={state.layoutStatusId} opts={filters.statusOptions.layout} onChange={set('layoutStatusId')} />
           <StatusSelect label="System Integrator" value={state.siStatusId} opts={filters.statusOptions.system_integrator} onChange={set('siStatusId')} />
           {siIsRfpFloated && (

@@ -30,7 +30,6 @@ type Props = { filters: FiltersResponse };
 
 const STATUS_FILTERS: Array<{ key: FilterKey; label: string; field: keyof FiltersResponse['statusOptions'] }> = [
   { key: 'civil', label: STATUS_FIELD_LABELS.civil, field: 'civil' },
-  { key: 'layout', label: STATUS_FIELD_LABELS.layout, field: 'layout' },
   { key: 'si', label: STATUS_FIELD_LABELS.system_integrator, field: 'system_integrator' },
   { key: 'notification', label: STATUS_FIELD_LABELS.toll_notification, field: 'toll_notification' },
   { key: 'operator', label: STATUS_FIELD_LABELS.toll_operator, field: 'toll_operator' },
@@ -182,13 +181,16 @@ export function FilterBar({ filters }: Props) {
             options={filters.statusOptions[field].map((o) => ({ value: String(o.id), label: o.label }))}
           />
         ))}
-        {visible('locationFinalized') && (
-          <Select
-            label="Location Finalized"
-            value={state.locationFinalized}
-            onChange={(v) => set('locationFinalized', v)}
-            options={filters.locationFinalizedOptions.map((o) => ({ value: o, label: o }))}
-          />
+        {visible('targetDateDueBy') && (
+          <label className="flex flex-col gap-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-grey">Target Date (due by)</span>
+            <input
+              type="date"
+              value={state.targetDateDueBy ?? ''}
+              onChange={(e) => set('targetDateDueBy', e.target.value || undefined)}
+              className="border border-bord bg-card rounded-md px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+            />
+          </label>
         )}
         {visible('entryType') && (
           <Select

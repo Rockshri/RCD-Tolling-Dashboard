@@ -14,6 +14,7 @@ import { filesRouter } from './routes/files.js';
 import { downloadRouter } from './routes/download.js';
 import { uploadRouter } from './routes/upload.js';
 import { adminRouter } from './routes/admin.js';
+import { siRouter } from './routes/si.js';
 import { attachUser, requestId } from './lib/middleware.js';
 import { logger } from './lib/log.js';
 import { pool } from './db/client.js';
@@ -123,6 +124,7 @@ app.use('/api', filesRouter);
 app.use('/api', downloadRouter);
 app.use('/api', uploadRouter);
 app.use('/api', adminRouter);
+app.use('/api', siRouter);
 
 app.use((err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const rid = req.requestId;

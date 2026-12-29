@@ -43,6 +43,7 @@ type FormState = {
   civilGsb: string;
   civilDlc: string;
   civilPqc: string;
+  targetCompletionDate: string;
   layoutStatusId: string;
   siStatusId: string;
   notificationStatusId: string;
@@ -61,6 +62,7 @@ const empty: FormState = {
   roadLen2laneKm: '', roadLen4laneKm: '', structLen2laneKm: '', structLen4laneKm: '',
   apc: '', plazaTypeRaw: '', locationFinalized: '',
   civilStatusId: '', civilEw: '', civilGsb: '', civilDlc: '', civilPqc: '',
+  targetCompletionDate: '',
   layoutStatusId: '', siStatusId: '', notificationStatusId: '', operatorStatusId: '',
   remark: '',
   forestIssue: '', forestIssueText: '', contractorName: '', contractorContact: '',
@@ -132,6 +134,7 @@ export function PlazaForm({ mode }: Props) {
       civilGsb: p.civilGsb ?? '',
       civilDlc: p.civilDlc ?? '',
       civilPqc: p.civilPqc ?? '',
+      targetCompletionDate: (p.targetCompletionDate ?? '').slice(0, 10),
       layoutStatusId: p.layoutStatusId != null ? String(p.layoutStatusId) : '',
       siStatusId: p.siStatusId != null ? String(p.siStatusId) : '',
       notificationStatusId: p.notificationStatusId != null ? String(p.notificationStatusId) : '',
@@ -234,6 +237,7 @@ export function PlazaForm({ mode }: Props) {
       civilGsb: state.civilGsb.trim() || null,
       civilDlc: state.civilDlc.trim() || null,
       civilPqc: state.civilPqc.trim() || null,
+      targetCompletionDate: state.targetCompletionDate || null,
       layoutStatusId: state.layoutStatusId ? Number(state.layoutStatusId) : null,
       siStatusId: state.siStatusId ? Number(state.siStatusId) : null,
       notificationStatusId: state.notificationStatusId ? Number(state.notificationStatusId) : null,
@@ -472,6 +476,7 @@ export function PlazaForm({ mode }: Props) {
           <Field label="GSB"><input className={inputCls} value={state.civilGsb} maxLength={100} onChange={set('civilGsb')} placeholder="Free text" /></Field>
           <Field label="DLC"><input className={inputCls} value={state.civilDlc} maxLength={100} onChange={set('civilDlc')} placeholder="Free text" /></Field>
           <Field label="PQC"><input className={inputCls} value={state.civilPqc} maxLength={100} onChange={set('civilPqc')} placeholder="Free text" /></Field>
+          <Field label="Target Date of Completion"><input type="date" className={inputCls} value={state.targetCompletionDate} onChange={set('targetCompletionDate')} /></Field>
           <StatusSelect label="Layout" value={state.layoutStatusId} opts={filters.statusOptions.layout} onChange={set('layoutStatusId')} />
           <StatusSelect label="System Integrator" value={state.siStatusId} opts={filters.statusOptions.system_integrator} onChange={set('siStatusId')} />
           {siIsRfpFloated && (

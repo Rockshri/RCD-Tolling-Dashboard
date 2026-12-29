@@ -101,12 +101,20 @@ export function AdminUsers() {
                 <p className="text-sm md:text-base text-white/85 mt-1">Control who can access the dashboard and what they can change.</p>
               </div>
             </div>
-            <button
-              onClick={() => setShowCreate(true)}
-              className="bg-white text-brand-burgundy font-bold px-5 py-2.5 rounded-lg shadow-md hover:shadow-lg hover:brightness-95 transition"
-            >
-              + Add user
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                onClick={() => nav('/admin/audit-log')}
+                className="bg-white/15 text-white border border-white/30 font-semibold px-4 py-2.5 rounded-lg hover:bg-white/25 transition"
+              >
+                📜 Audit log
+              </button>
+              <button
+                onClick={() => setShowCreate(true)}
+                className="bg-white text-brand-burgundy font-bold px-5 py-2.5 rounded-lg shadow-md hover:shadow-lg hover:brightness-95 transition"
+              >
+                + Add user
+              </button>
+            </div>
           </div>
         </div>
       </div>

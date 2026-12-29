@@ -7,7 +7,6 @@ type Props = { filters: FiltersResponse };
 
 const STATUS_FIELDS: Array<{ key: FilterKey; label: string; field: keyof FiltersResponse['statusOptions'] }> = [
   { key: 'civil', label: STATUS_FIELD_LABELS.civil, field: 'civil' },
-  { key: 'layout', label: STATUS_FIELD_LABELS.layout, field: 'layout' },
   { key: 'si', label: STATUS_FIELD_LABELS.system_integrator, field: 'system_integrator' },
   { key: 'notification', label: STATUS_FIELD_LABELS.toll_notification, field: 'toll_notification' },
   { key: 'operator', label: STATUS_FIELD_LABELS.toll_operator, field: 'toll_operator' },
@@ -36,9 +35,8 @@ export function FilterChips({ filters }: Props) {
     const opt = filters.statusOptions[field].find((o) => String(o.id) === v);
     if (opt) chips.push({ key, label: `${label}: ${opt.label}` });
   }
-  if (state.locationFinalized) {
-    const lbl = state.locationFinalized === 'none' ? 'Not updated' : state.locationFinalized;
-    chips.push({ key: 'locationFinalized', label: `Location Finalized: ${lbl}` });
+  if (state.targetDateDueBy) {
+    chips.push({ key: 'targetDateDueBy', label: `Target Date due by: ${state.targetDateDueBy}` });
   }
   if (state.entryType) {
     const lbl = state.entryType === 'bridge' ? 'Bridge' : 'SH-#';

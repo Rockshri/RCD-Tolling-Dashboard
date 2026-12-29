@@ -72,6 +72,7 @@ export type PlazaRow = {
   civilGsb: string | null;
   civilDlc: string | null;
   civilPqc: string | null;
+  targetCompletionDate: string | null;
   layoutId: number | null;
   siId: number | null;
   notificationId: number | null;
@@ -129,6 +130,7 @@ export type PlazaDetail = {
   civilGsb: string | null;
   civilDlc: string | null;
   civilPqc: string | null;
+  targetCompletionDate: string | null;
   layoutStatusId: number | null;
   siStatusId: number | null;
   notificationStatusId: number | null;
@@ -248,6 +250,35 @@ async function handleResponse<T>(res: Response): Promise<T> {
 }
 
 export type Me = { id: number; username: string; role: 'viewer' | 'editor' | 'admin'; mustChangePassword: boolean };
+
+// CR-09: System Integrator works dashboard shape. One `activities` entry per
+// column (ordered by sortOrder), one `rows` entry per plaza. `values` only
+// contains cells that have text — missing key means empty.
+export type SiActivity = {
+  key: string;
+  label: string;
+  sortOrder: number;
+};
+export type SiWorkRow = {
+  id: number;
+  sNo: number | null;
+  plazaCode: string | null;
+  plazaName: string | null;
+  roadName: string;
+  division: string | null;
+  // Extra identity columns picked in CR-09 Q5 (Circle + Agency).
+  circle: string | null;
+  agency: 'BSRDC' | 'BRPNNL' | null;
+  // Read-only snapshot of the existing "Status of System Integrator"
+  // field, shown next to the activity cells.
+  siStatusLabel: string | null;
+  values: Record<string, string>;
+};
+export type SiWorksResponse = {
+  activities: SiActivity[];
+  rows: SiWorkRow[];
+  latestUpdate: string | null;
+};
 
 export function qs(obj: Record<string, string | number | undefined>): string {
   const p = new URLSearchParams();

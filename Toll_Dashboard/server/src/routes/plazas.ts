@@ -86,6 +86,7 @@ plazasRouter.get('/plazas', requireAuth, async (req, res, next) => {
         civilGsb: tollPlazas.civilGsb,
         civilDlc: tollPlazas.civilDlc,
         civilPqc: tollPlazas.civilPqc,
+        targetCompletionDate: tollPlazas.targetCompletionDate,
         layoutId: tollPlazas.layoutStatusId,
         siId: tollPlazas.siStatusId,
         notificationId: tollPlazas.notificationStatusId,
@@ -221,6 +222,7 @@ const plazaInput = z.object({
   civilGsb: z.string().trim().min(1).max(100).nullish(),
   civilDlc: z.string().trim().min(1).max(100).nullish(),
   civilPqc: z.string().trim().min(1).max(100).nullish(),
+  targetCompletionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD').nullish(),
   layoutStatusId: z.number().int().positive().nullish(),
   siStatusId: z.number().int().positive().nullish(),
   notificationStatusId: z.number().int().positive().nullish(),
@@ -332,6 +334,7 @@ plazasRouter.post('/plazas', requireRole('editor', 'admin'), async (req, res, ne
         civilGsb: data.civilGsb ?? null,
         civilDlc: data.civilDlc ?? null,
         civilPqc: data.civilPqc ?? null,
+        targetCompletionDate: data.targetCompletionDate ?? null,
         layoutStatusId: data.layoutStatusId ?? null,
         siStatusId: data.siStatusId ?? null,
         notificationStatusId: data.notificationStatusId ?? null,
@@ -344,6 +347,15 @@ plazasRouter.post('/plazas', requireRole('editor', 'admin'), async (req, res, ne
         agency: data.agency,
       })
       .returning();
+    if (row) {
+      await db.insert(auditLog).values({
+        plazaId: row.id,
+        field: '_created',
+        oldValue: null,
+        newValue: row.plazaCode ?? row.roadName ?? `#${row.id}`,
+        changedBy: req.user?.id ?? null,
+      });
+    }
     res.status(201).json(row);
   } catch (e) {
     next(e);
@@ -385,6 +397,11 @@ plazasRouter.put('/plazas/:id', requireRole('editor', 'admin'), async (req, res,
       plazaTypeRaw: data.plazaTypeRaw ?? null,
       locationFinalized: data.locationFinalized ?? null,
       civilStatusId: data.civilStatusId ?? null,
+      civilEw: data.civilEw ?? null,
+      civilGsb: data.civilGsb ?? null,
+      civilDlc: data.civilDlc ?? null,
+      civilPqc: data.civilPqc ?? null,
+      targetCompletionDate: data.targetCompletionDate ?? null,
       layoutStatusId: data.layoutStatusId ?? null,
       siStatusId: data.siStatusId ?? null,
       notificationStatusId: data.notificationStatusId ?? null,
@@ -469,9 +486,19 @@ plazasRouter.delete('/plazas/:id', requireRole('admin'), async (req, res, next) 
       res.status(400).json({ error: 'Invalid id' });
       return;
     }
+    const [before] = await db
+      .select({ id: tollPlazas.id, plazaCode: tollPlazas.plazaCode, roadName: tollPlazas.roadName })
+      .from(tollPlazas).where(eq(tollPlazas.id, id)).limit(1);
     const [row] = await db.delete(tollPlazas).where(eq(tollPlazas.id, id)).returning({ id: tollPlazas.id });
     if (!row) { res.status(404).json({ error: 'Not found' }); return; }
     await fs.rm(path.join(STORAGE_DIR, String(id)), { recursive: true, force: true });
+    await db.insert(auditLog).values({
+      plazaId: id,
+      field: '_deleted',
+      oldValue: before?.plazaCode ?? before?.roadName ?? `#${id}`,
+      newValue: null,
+      changedBy: req.user?.id ?? null,
+    });
     res.json({ ok: true, deletedId: id });
   } catch (e) {
     next(e);
@@ -488,6 +515,13 @@ plazasRouter.delete('/plazas', requireRole('admin'), async (req, res, next) => {
     await Promise.all(deleted.map((r) =>
       fs.rm(path.join(STORAGE_DIR, String(r.id)), { recursive: true, force: true }),
     ));
+    await db.insert(auditLog).values({
+      plazaId: null,
+      field: '_deleted_all',
+      oldValue: String(deleted.length),
+      newValue: null,
+      changedBy: req.user?.id ?? null,
+    });
     res.json({ ok: true, deletedCount: deleted.length });
   } catch (e) {
     next(e);

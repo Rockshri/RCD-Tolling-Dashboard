@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAuth } from '../lib/auth';
+import { readDashboardSearch } from '../lib/dashboardReturn';
 import { ChangePasswordModal } from './ChangePasswordModal';
 
 export function Header({
@@ -12,6 +13,8 @@ export function Header({
   onUploadClick?: () => void;
 }) {
   const nav = useNavigate();
+  const location = useLocation();
+  const onSi = location.pathname.startsWith('/si');
   const { me, logout } = useAuth();
   const [dark, setDark] = useState<boolean>(() => localStorage.getItem('theme') === 'dark');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -95,6 +98,24 @@ export function Header({
               + Add toll plaza
             </button>
           )}
+          {/* CR-09: SI Dashboard toggle. On /si it reads "Main Dashboard"
+              and routes back with the remembered search string so filters
+              survive the round trip. On any other page it links to /si. */}
+          <button
+            onClick={() => {
+              if (onSi) {
+                const s = readDashboardSearch();
+                nav(s ? `/${s}` : '/');
+              } else {
+                nav('/si');
+              }
+            }}
+            className="bg-white/10 border border-white/30 hover:bg-white/20 text-white px-3 py-1.5 rounded-md text-sm font-semibold transition inline-flex items-center gap-1.5"
+            title={onSi ? 'Back to the main dashboard' : 'System Integrator works'}
+            aria-label={onSi ? 'Main Dashboard' : 'SI Dashboard'}
+          >
+            {onSi ? 'Main Dashboard' : 'SI Dashboard'}
+          </button>
           <button
             onClick={() => setDark(!dark)}
             className="bg-white/10 border border-white/30 hover:bg-white/20 text-white px-3 py-1.5 rounded-md text-sm font-semibold transition inline-flex items-center gap-1.5"
@@ -133,12 +154,20 @@ export function Header({
                     Change my password
                   </button>
                   {me.role === 'admin' && (
-                    <button
-                      onClick={() => { setMenuOpen(false); nav('/admin/users'); }}
-                      className="w-full text-left px-4 py-2.5 text-sm font-semibold hover:bg-white/20 transition rounded-md mx-1"
-                    >
-                      Manage users
-                    </button>
+                    <>
+                      <button
+                        onClick={() => { setMenuOpen(false); nav('/admin/users'); }}
+                        className="w-full text-left px-4 py-2.5 text-sm font-semibold hover:bg-white/20 transition rounded-md mx-1"
+                      >
+                        Manage users
+                      </button>
+                      <button
+                        onClick={() => { setMenuOpen(false); nav('/admin/audit-log'); }}
+                        className="w-full text-left px-4 py-2.5 text-sm font-semibold hover:bg-white/20 transition rounded-md mx-1"
+                      >
+                        Audit log
+                      </button>
+                    </>
                   )}
                   <div className="h-px my-1 mx-3 bg-current opacity-20" />
                   <button

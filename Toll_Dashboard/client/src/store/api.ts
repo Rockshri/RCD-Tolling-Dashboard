@@ -11,6 +11,7 @@ import type {
   Me,
   PlazaDetail,
   PlazasResponse,
+  SiWorksResponse,
   SummaryResponse,
 } from '../lib/api';
 import { notifyUnauthorised } from '../lib/api';
@@ -62,6 +63,19 @@ export type CreateUserInput = {
   role: AdminUser['role'];
 };
 
+export type AuditLogRow = {
+  id: number;
+  plazaId: number | null;
+  field: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+  changedBy: number | null;
+  changedAt: string;
+  username: string | null;
+  plazaCode: string | null;
+  plazaRoadName: string | null;
+};
+
 export type PatchUserInput = {
   email?: string;
   role?: AdminUser['role'];
@@ -97,7 +111,7 @@ export const api = createApi({
   baseQuery,
   // Tag taxonomy — each entity gets one tag, plus a 'LIST' id for collections
   // so a mutation can invalidate the whole list without a per-row sweep.
-  tagTypes: ['Filters', 'Summary', 'Plazas', 'Plaza', 'Charts', 'Users', 'Me'],
+  tagTypes: ['Filters', 'Summary', 'Plazas', 'Plaza', 'Charts', 'Users', 'Me', 'AuditLog', 'SiWorks'],
   endpoints: (builder) => ({
     getFilters: builder.query<FiltersResponse, void>({
       query: () => '/filters',
@@ -234,6 +248,13 @@ export const api = createApi({
         { type: 'Users', id: 'LIST' },
       ],
     }),
+    getAuditLog: builder.query<
+      { rows: AuditLogRow[]; total: number; page: number; pageSize: number },
+      { page?: number; pageSize?: number } | void
+    >({
+      query: (p) => ({ url: '/admin/audit-log', params: p ?? {} }),
+      providesTags: ['AuditLog'],
+    }),
     resetUserPassword: builder.mutation<void, { id: number; newPassword: string }>({
       query: ({ id, newPassword }) => ({
         url: `/admin/users/${id}/reset-password`,
@@ -274,6 +295,23 @@ export const api = createApi({
     resetPassword: builder.mutation<void, { token: string; newPassword: string }>({
       query: (body) => ({ url: '/auth/reset-password', method: 'POST', body }),
     }),
+
+    // ── SI works (CR-09) ────────────────────────────────────────────────
+    getSiWorks: builder.query<SiWorksResponse, void>({
+      query: () => '/si/works',
+      providesTags: ['SiWorks'],
+    }),
+    updateSiWork: builder.mutation<
+      { plazaId: number; values: Record<string, string> },
+      { plazaId: number; values: Record<string, string | null> }
+    >({
+      query: ({ plazaId, values }) => ({
+        url: `/si/works/${plazaId}`,
+        method: 'PATCH',
+        body: { values },
+      }),
+      invalidatesTags: ['SiWorks'],
+    }),
   }),
 });
 
@@ -295,10 +333,13 @@ export const {
   useCreateUserMutation,
   usePatchUserMutation,
   useResetUserPasswordMutation,
+  useGetAuditLogQuery,
   useGetMeQuery,
   useLoginMutation,
   useLogoutMutation,
   useChangePasswordMutation,
   useForgotPasswordMutation,
   useResetPasswordMutation,
+  useGetSiWorksQuery,
+  useUpdateSiWorkMutation,
 } = api;

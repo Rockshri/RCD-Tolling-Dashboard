@@ -31,7 +31,7 @@ export type ColumnKey =
   | 'roadLen2lane' | 'roadLen4lane' | 'roadLenTotal'
   | 'structLen2lane' | 'structLen4lane' | 'structLenTotal'
   | 'totalLen' | 'equivalentLen'
-  | 'locationFinalized' | 'civil' | 'civilEw' | 'civilGsb' | 'civilDlc' | 'civilPqc' | 'layout' | 'si'
+  | 'civil' | 'civilEw' | 'civilGsb' | 'civilDlc' | 'civilPqc' | 'targetDate' | 'si'
   | 'contractor' | 'notification' | 'operator' | 'forestIssue' | 'photo' | 'remark';
 
 export type ColumnDef = {
@@ -48,6 +48,9 @@ export type ColumnDef = {
 export const COLUMN_CATALOGUE: ColumnDef[] = [
   // Location
   { key: 'plazaCode',   label: 'Toll Plaza Code', group: 'Location',       default: true,  nowrap: true,  minWidthPx: 110 },
+  // CR (2026-12-28): SH/Bridge Name promoted to Location group and placed
+  // before "Name of Road" per user request.
+  { key: 'shName',      label: 'SH/Bridge Name',  group: 'Location',       default: true,                   minWidthPx: 110 },
   { key: 'roadName',    label: 'Name of Road',    group: 'Location',       default: true,                   minWidthPx: 180 },
   { key: 'chainage',    label: 'Chainage',        group: 'Location',       default: true,  mono: true, nowrap: true, minWidthPx: 80 },
   { key: 'village',     label: 'Village Name',    group: 'Location',       default: true,                   minWidthPx: 120 },
@@ -58,7 +61,6 @@ export const COLUMN_CATALOGUE: ColumnDef[] = [
   // 16-column default register stays identical for existing users.
   { key: 'agency',      label: 'Agency',          group: 'Location',       default: false, nowrap: true,   minWidthPx: 90 },
   // Road and Plaza
-  { key: 'shName',       label: 'SH/Bridge Name',                           group: 'Road and Plaza', default: true,                   minWidthPx: 110 },
   { key: 'apc',          label: 'APC',                                      group: 'Road and Plaza', default: true,  mono: true, nowrap: true, minWidthPx: 70 },
   { key: 'plazaType',    label: 'Type of Plaza',                            group: 'Road and Plaza', default: true,                   minWidthPx: 130 },
   { key: 'roadLen2lane', label: 'Length of Road 2 Lane (without Str)',      group: 'Road and Plaza', default: false, mono: true, nowrap: true, minWidthPx: 110 },
@@ -70,7 +72,6 @@ export const COLUMN_CATALOGUE: ColumnDef[] = [
   { key: 'totalLen',       label: 'Total Length',                           group: 'Road and Plaza', default: false, mono: true, nowrap: true, minWidthPx: 100 },
   { key: 'equivalentLen',  label: 'Equivalent Length',                      group: 'Road and Plaza', default: false, mono: true, nowrap: true, minWidthPx: 100 },
   // Status
-  { key: 'locationFinalized', label: 'Location Finalized',                      group: 'Status', default: true,                  minWidthPx: 120 },
   { key: 'civil',             label: STATUS_FIELD_LABELS.civil,                 group: 'Status', default: true,                  minWidthPx: 130 },
   // CR (2026-12-24): civil work sub-phases, inline-editable. Default ON so
   // they're visible right after Status of Civil Work in the register.
@@ -78,7 +79,6 @@ export const COLUMN_CATALOGUE: ColumnDef[] = [
   { key: 'civilGsb',          label: 'GSB',                                     group: 'Status', default: true,                  minWidthPx: 140 },
   { key: 'civilDlc',          label: 'DLC',                                     group: 'Status', default: true,                  minWidthPx: 140 },
   { key: 'civilPqc',          label: 'PQC',                                     group: 'Status', default: true,                  minWidthPx: 140 },
-  { key: 'layout',            label: STATUS_FIELD_LABELS.layout,                group: 'Status', default: true,                  minWidthPx: 110 },
   { key: 'si',                label: STATUS_FIELD_LABELS.system_integrator,     group: 'Status', default: true,                  minWidthPx: 130 },
   { key: 'contractor',        label: 'System Integrator Contractor details',    group: 'Status', default: true,                  minWidthPx: 170 },
   // CR-05 Update 1 Q2: Status of Toll Notification unticked by default.
@@ -89,6 +89,8 @@ export const COLUMN_CATALOGUE: ColumnDef[] = [
   // viewer modal. Count badge when the plaza has more than one geo_image.
   { key: 'photo',             label: 'Photo',                                   group: 'Status', default: true,                  minWidthPx: 110 },
   { key: 'remark',            label: 'Remark',                                  group: 'Status', default: true,                  minWidthPx: 160 },
+  // CR (2026-12-28): target date of completion — placed after Remark.
+  { key: 'targetDate',        label: 'Target Date of Completion',               group: 'Status', default: true,  nowrap: true,   minWidthPx: 150 },
 ];
 
 export const CATALOGUE_KEYS = new Set<ColumnKey>(COLUMN_CATALOGUE.map((c) => c.key));
@@ -216,8 +218,6 @@ export function renderCell(
     case 'structLenTotal': return r.structLenTotalKm ?? <Grey>Not available</Grey>;
     case 'totalLen':       return r.totalLenKm ?? <Grey>Not available</Grey>;
     case 'equivalentLen':  return r.equivalentLenKm ?? <Grey>Not available</Grey>;
-    case 'locationFinalized':
-      return r.locationFinalized ?? <Grey>Not updated</Grey>;
     case 'civil': {
       const s = findStatus('civil', r.civilId, filters);
       return <StatusPill label={s.label} tone={s.tone} />;
@@ -235,9 +235,18 @@ export function renderCell(
       }
       return <SubphaseCell plazaId={r.id} field={key} value={v} onSave={callbacks.onSubphaseSave} />;
     }
-    case 'layout': {
-      const s = findStatus('layout', r.layoutId, filters);
-      return <StatusPill label={s.label} tone={s.tone} />;
+    case 'targetDate': {
+      if (!r.targetCompletionDate) return <Grey>{DASH}</Grey>;
+      // Accept either 'YYYY-MM-DD' (preferred) or an ISO datetime from older
+      // caches; slice to the first 10 chars to normalise.
+      const iso = r.targetCompletionDate.slice(0, 10);
+      const parts = iso.split('-');
+      if (parts.length !== 3) return iso;
+      const [y, m, d] = parts;
+      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      const mi = Number(m) - 1;
+      const monthLabel = mi >= 0 && mi < 12 ? months[mi] : m;
+      return <span className="font-semibold text-ink">{`${d}-${monthLabel}-${y}`}</span>;
     }
     case 'si': {
       const s = findStatus('system_integrator', r.siId, filters);

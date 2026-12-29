@@ -1,4 +1,4 @@
-import { and, eq, ilike, inArray, isNull, not, or, SQL } from 'drizzle-orm';
+import { and, eq, ilike, inArray, isNotNull, isNull, lte, not, or, SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { db } from './client.js';
 import { divisions, statusOptions, tollPlazas } from './schema.js';
@@ -24,6 +24,9 @@ export type Filters = {
   // for plaza_type_raw, which treats blanks as "not specified").
   plazaType?: string | 'none';
   forestIssue?: 'Yes' | 'No' | 'none';
+  // CR (2026-12-28): "due by" filter on target_completion_date. Matches rows
+  // whose target date is set AND <= this date. ISO YYYY-MM-DD string.
+  targetDateDueBy?: string;
   q?: string;
   // Exclude plazas whose civil status option tone matches this value.
   excludeCivilTone?: 'done' | 'progress' | 'pending' | 'not_feasible' | 'neutral';
@@ -78,6 +81,12 @@ export function buildWhere(f: Filters): SQL | undefined {
       : f.forestIssue === 'none'
         ? isNull(tollPlazas.forestIssue)
         : eq(tollPlazas.forestIssue, f.forestIssue),
+    f.targetDateDueBy
+      ? and(
+          isNotNull(tollPlazas.targetCompletionDate),
+          lte(tollPlazas.targetCompletionDate, f.targetDateDueBy),
+        )
+      : undefined,
     q
       ? or(
           ilike(tollPlazas.roadName, `%${escapeLike(q)}%`),

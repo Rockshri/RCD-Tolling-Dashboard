@@ -1,7 +1,7 @@
 import { sql, SQL } from 'drizzle-orm';
 import {
   pgTable, pgEnum, serial, bigserial, integer, text, numeric,
-  boolean, timestamp, index, uniqueIndex, check,
+  boolean, timestamp, date, index, uniqueIndex, check,
 } from 'drizzle-orm/pg-core';
 
 export const roleEnum = pgEnum('user_role', ['viewer', 'editor', 'admin']);
@@ -141,6 +141,11 @@ export const tollPlazas = pgTable('toll_plazas', {
   civilGsb: text('civil_gsb'),
   civilDlc: text('civil_dlc'),
   civilPqc: text('civil_pqc'),
+  // CR (2026-12-28): target date of completion. Displayed on the register
+  // and filterable via a single "due by" date picker. mode:'string' keeps
+  // the value as a plain 'YYYY-MM-DD' string so the HTML date input accepts
+  // it directly (default mode returns Date objects → ISO datetime strings).
+  targetCompletionDate: date('target_completion_date', { mode: 'string' }),
   layoutStatusId: integer('layout_status_id').references(() => statusOptions.id),
   siStatusId: integer('si_status_id').references(() => statusOptions.id),
   notificationStatusId: integer('notification_status_id').references(() => statusOptions.id),
@@ -262,3 +267,35 @@ export const importLog = pgTable('import_log', {
   action: text('action'),
   note: text('note'),
 });
+
+// CR-09: System Integrator works. One lookup row per activity, one value
+// row per (plaza, activity). The value table holds no blank rows — the
+// PATCH /api/si/works/:id handler deletes rows instead of saving empties.
+// Migration 0019_si_works.sql owns the physical schema; this is the typed
+// view used by the server for queries.
+export const siActivities = pgTable('si_activities', {
+  key: text('key').primaryKey(),
+  label: text('label').notNull(),
+  sortOrder: integer('sort_order').notNull(),
+  active: boolean('active').notNull().default(true),
+}, (t) => [
+  check('si_activities_key_chk', sql`${t.key} ~ '^[a-z][a-z0-9_]*$'`),
+]);
+
+export const plazaSiWork = pgTable('plaza_si_work', {
+  plazaId: integer('plaza_id').notNull().references(() => tollPlazas.id, { onDelete: 'cascade' }),
+  activityKey: text('activity_key').notNull().references(() => siActivities.key),
+  value: text('value').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  // Plain integer, no FK — matches toll_plazas.updated_by.
+  updatedBy: integer('updated_by'),
+}, (t) => [
+  // Composite primary key enforced by the migration; declare it here so
+  // Drizzle types a single row per (plaza, activity).
+  uniqueIndex('plaza_si_work_pkey').on(t.plazaId, t.activityKey),
+  index('plaza_si_work_activity_idx').on(t.activityKey),
+  check(
+    'plaza_si_work_value_chk',
+    sql`length(btrim(${t.value})) BETWEEN 1 AND 500`,
+  ),
+]);

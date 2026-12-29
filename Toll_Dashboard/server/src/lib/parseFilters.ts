@@ -42,6 +42,7 @@ export const filtersSchema = z
     agency: agencyParam,
     plazaType: plazaTypeParam,
     forestIssue: forestIssueParam,
+    targetDateDueBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     q: z.string().min(1).max(200).optional(),
     // Exclude plazas whose civil-work status has the given tone. Used by the
     // dashboard to hide Not Feasible plazas from the main register/charts by
@@ -75,6 +76,7 @@ export function parseFilters(query: unknown): Filters {
   if (parsed.agency !== undefined) f.agency = parsed.agency;
   if (parsed.plazaType !== undefined) f.plazaType = parsed.plazaType;
   if (parsed.forestIssue !== undefined) f.forestIssue = parsed.forestIssue;
+  if (parsed.targetDateDueBy !== undefined) f.targetDateDueBy = parsed.targetDateDueBy;
   if (parsed.q !== undefined) f.q = parsed.q;
   if (parsed.excludeCivilTone !== undefined) f.excludeCivilTone = parsed.excludeCivilTone;
   return f;

@@ -10,9 +10,10 @@ export type FilterGroup = 'Area' | 'Status' | 'Other';
 // Keys match the FilterKey values in useFilters.ts so URL state stays identical.
 export type FilterCatalogueKey =
   | 'zone' | 'circle' | 'division'
-  | 'civil' | 'layout' | 'si' | 'notification' | 'operator'
-  | 'locationFinalized' | 'entryType' | 'agency'
-  | 'plazaType' | 'forestIssue';
+  | 'civil' | 'si' | 'notification' | 'operator'
+  | 'entryType' | 'agency'
+  | 'plazaType' | 'forestIssue'
+  | 'targetDateDueBy';
 
 export type FilterDef = {
   key: FilterCatalogueKey;
@@ -29,12 +30,11 @@ export const FILTER_CATALOGUE: FilterDef[] = [
   { key: 'division',          label: 'Division',         group: 'Area',   default: true },
   // Status
   { key: 'civil',             label: 'Status of Civil Work',          group: 'Status', default: true },
-  { key: 'layout',            label: 'Status of Layout',              group: 'Status', default: true },
   { key: 'si',                label: 'Status of System Integrator',   group: 'Status', default: true },
   { key: 'notification',      label: 'Status of Toll Notification',   group: 'Status', default: true },
   { key: 'operator',          label: 'Name of Toll Operator',         group: 'Status', default: true },
+  { key: 'targetDateDueBy',   label: 'Target Date (due by)',          group: 'Status', default: true },
   // Other
-  { key: 'locationFinalized', label: 'Location Finalized', group: 'Other', default: true },
   { key: 'entryType',         label: 'SH / Bridge',        group: 'Other', default: true },
   // CR (2026-12-14): Agency filter (BSRDC / BRPNNL) ticked by default so
   // users land on the new control without having to go through Customize.

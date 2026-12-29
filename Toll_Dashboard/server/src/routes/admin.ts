@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { asc, eq } from 'drizzle-orm';
+import { asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { auditLog, sessions, users } from '../db/schema.js';
 import { hashPassword } from '../lib/auth.js';
@@ -132,5 +132,35 @@ adminRouter.post('/admin/users/:id/reset-password', requireRole('admin'), async 
       plazaId: null, field: 'user_admin_reset_password', oldValue: null, newValue: target.username, changedBy: req.user?.id ?? null,
     });
     res.status(204).end();
+  } catch (e) { next(e); }
+});
+
+// Admin audit log — paginated, newest first. Joins user + plaza for display.
+adminRouter.get('/admin/audit-log', requireRole('admin'), async (req, res, next) => {
+  try {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const pageSize = Math.min(200, Math.max(1, Number(req.query.pageSize) || 50));
+    const offset = (page - 1) * pageSize;
+
+    const rows = await db.execute(sql`
+      select
+        al.id,
+        al.plaza_id      as "plazaId",
+        al.field,
+        al.old_value     as "oldValue",
+        al.new_value     as "newValue",
+        al.changed_by    as "changedBy",
+        al.changed_at    as "changedAt",
+        u.username       as "username",
+        tp.plaza_code    as "plazaCode",
+        tp.road_name     as "plazaRoadName"
+      from audit_log al
+      left join users u on u.id = al.changed_by
+      left join toll_plazas tp on tp.id = al.plaza_id
+      order by al.changed_at desc, al.id desc
+      limit ${pageSize} offset ${offset}
+    `);
+    const [{ n }] = (await db.execute(sql`select count(*)::int as n from audit_log`)).rows as [{ n: number }];
+    res.json({ rows: rows.rows, total: n, page, pageSize });
   } catch (e) { next(e); }
 });
